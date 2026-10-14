@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maritime MCP Monitor - Autonomous Agent Activity</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a192f;
+            color: #e6f1ff;
+            line-height: 1.6;
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #1e3a8a 0%, #0c4a6e 100%);
+            padding: 15px 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            border-bottom: 3px solid #3b82f6;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .header-left h1 {
+            font-size: 24px;
+            color: #60a5fa;
+            margin-bottom: 3px;
+        }
+        
+        .header-left .subtitle {
+            color: #93c5fd;
+            font-size: 12px;
+        }
+        
+        .header-right {
+            text-align: right;
+        }
+        
+        .live-indicator {
+            display: inline-flex;
+            align-items: center;
+            background: #1e40af;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        
+        .live-dot {
+            width: 10px;
+            height: 10px;
+            background: #10b981;
+            border-radius: 50%;
+            margin-right: 8px;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(1.1); }
+        }
+        
+        .container {
+            display: grid;
+            grid-template-columns: 300px 1fr 1fr;
+            gap: 15px;
+            padding: 15px;
+            height: calc(100vh - 80px);
+        }
+        
+        .panel {
+            background: #1a2332;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            border: 1px solid #2d3748;
+            overflow-y: auto;
+        }
+        
+        .panel h2 {
+            color: #60a5fa;
+            margin-bottom: 15px;
+            font-size: 16px;
+            border-bottom: 2px solid #3b82f6;
+            padding-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .vessel-info {
+            background: #0f172a;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 15px;
+            border-left: 4px solid #10b981;
+        }
+        
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #2d3748;
+        }
+        
+        .info-row:last-child {
+            border-bottom: none;
+        }
+        
+        .info-label {
+            color: #94a3b8;
+            font-size: 13px;
+        }
+        
+        .info-value {
+            color: #e0e7ff;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        
+        .activity-log {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .activity-item {
+            background: #0f172a;
+            padding: 12px;
+            border-radius: 6px;
+            border-left: 4px solid #3b82f6;
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .activity-time {
+            color: #64748b;
+            font-size: 10px;
+            margin-bottom: 4px;
+        }
+        
+        .activity-title {
+            color: #60a5fa;
+            font-weight: bold;
+            font-size: 13px;
+            margin-bottom: 4px;
+        }
+        
+        .activity-detail {
+            color: #cbd5e1;
+            font-size: 12px;
+        }
+        
+        .image-display {
+            background: #0f172a;
+            border-radius: 6px;
+            padding: 15px;
+            text-align: center;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .image-display h3 {
+            color: #60a5fa;
+            margin-bottom: 10px;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        
+        .image-container {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        
+        .image-display img {
+            max-width: 100%;
+            max-height: 100%;
+            border-radius: 4px;
+            border: 2px solid #2d3748;
+            object-fit: contain;
+        }
+        
+        .no-image {
+            color: #64748b;
+            padding: 40px;
+            font-style: italic;
+            font-size: 13px;
+        }
+        
+        .image-timestamp {
+            color: #64748b;
+            font-size: 10px;
+            margin-top: 8px;
+        }
+        
+        .data-display {
+            background: #0f172a;
+            padding: 12px;
+            border-radius: 6px;
+            margin-top: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            color: #a7f3d0;
+            max-height: 150px;
+            overflow-y: auto;
+            text-align: left;
+        }
+        
+        .metric-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        
+        .metric-box {
+            background: #0f172a;
+            padding: 12px;
+            border-radius: 6px;
+            border-left: 4px solid #10b981;
+        }
+        
+        .metric-label {
+            color: #94a3b8;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .metric-value {
+            color: #e0e7ff;
+            font-size: 24px;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 10px;
+            font-size: 10px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        
+        .badge-clear { background: #10b981; color: #d1fae5; }
+        .badge-caution { background: #f59e0b; color: #fef3c7; }
+        .badge-danger { background: #ef4444; color: #fee2e2; }
+        
+        pre {
+            margin: 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        
+        .spinner {
+            border: 3px solid #2d3748;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 40px auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-left">
+            <h1>⚓ Maritime MCP Monitor</h1>
+            <div class="subtitle">Autonomous Navigation System Activity Display</div>
+        </div>
+        <div class="header-right">
+            <div class="live-indicator">
+                <div class="live-dot"></div>
+                <span>MONITORING</span>
+            </div>
+        </div>
+    </div>
+    
+    <div class="container">
+        <!-- Left Panel: Status & Activity -->
+        <div class="panel">
+            <h2>📊 System Status</h2>
+            
+            <div class="vessel-info">
+                <div class="info-row">
+                    <span class="info-label">Latitude:</span>
+                    <span class="info-value" id="vessel-lat">--</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Longitude:</span>
+                    <span class="info-value" id="vessel-lon">--</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Heading:</span>
+                    <span class="info-value" id="vessel-heading">--°</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Speed:</span>
+                    <span class="info-value" id="vessel-speed">-- kts</span>
+                </div>
+            </div>
+            
+            <div class="metric-grid">
+                <div class="metric-box">
+                    <div class="metric-label">Captures</div>
+                    <div class="metric-value" id="capture-count">0</div>
+                </div>
+                <div class="metric-box" style="border-left-color: #7c3aed;">
+                    <div class="metric-label">YOLO Runs</div>
+                    <div class="metric-value" id="yolo-count">0</div>
+                </div>
+            </div>
+            
+            <h2 style="margin-top: 20px;">📋 Activity Log</h2>
+            <div id="activity-log" class="activity-log">
+                <div class="activity-item">
+                    <div class="activity-time">System Ready</div>
+                    <div class="activity-title">Monitor Active</div>
+                    <div class="activity-detail">Waiting for agent activity...</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Middle Panel: Segmentation -->
+        <div class="panel">
+            <h2>🌊 Water Segmentation</h2>
+            <div class="image-display" id="segmentation-display">
+                <div class="image-container">
+                    <div class="spinner"></div>
+                </div>
+                <div class="image-timestamp">Waiting for segmentation data...</div>
+            </div>
+        </div>
+        
+        <!-- Right Panel: YOLO Detection -->
+        <div class="panel">
+            <h2>🎯 Vessel Detection</h2>
+            <div class="image-display" id="yolo-display">
+                <div class="image-container">
+                    <div class="spinner"></div>
+                </div>
+                <div class="image-timestamp">Waiting for YOLO detection...</div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const socket = io();
+        let captureCount = 0;
+        let yoloCount = 0;
+        
+        socket.on('connect', () => {
+            console.log('Connected to monitor server');
+            addActivity('System', 'Connected to monitor', 'Monitor active');
+            loadInitialData();
+        });
+        
+        socket.on('vessel_update', (data) => {
+            document.getElementById('vessel-lat').textContent = data.latitude.toFixed(4);
+            document.getElementById('vessel-lon').textContent = data.longitude.toFixed(4);
+            document.getElementById('vessel-heading').textContent = data.heading.toFixed(1) + '°';
+            document.getElementById('vessel-speed').textContent = data.speed.toFixed(1) + ' kts';
+        });
+        
+        socket.on('new_capture', (data) => {
+            captureCount = data.total_captures;
+            document.getElementById('capture-count').textContent = captureCount;
+            addActivity(
+                'Capture',
+                'New Image Captured',
+                `${data.filename} - Total: ${data.total_captures}`
+            );
+        });
+        
+        socket.on('new_segmentation', (data) => {
+            const display = document.getElementById('segmentation-display');
+            const timestamp = new Date(data.timestamp).toLocaleString();
+            
+            let dataHtml = '';
+            if (data.data) {
+                const nav = data.data.navigability || 'Unknown';
+                const summary = data.data.summary || {};
+                const obstacle = data.data.obstacle_analysis || {};
+                
+                dataHtml = `
+                    <div class="data-display">
+                        <strong>Navigability:</strong> ${nav}<br>
+                        <strong>Min Distance:</strong> ${summary.min_distance_ft || '--'} ft<br>
+                        <strong>Avg Distance:</strong> ${summary.avg_distance_ft || '--'} ft<br>
+                        <strong>YOLO Trigger:</strong> ${obstacle.should_invoke_yolo ? 'YES' : 'NO'}<br>
+                        <strong>Urgency:</strong> ${obstacle.urgency || '--'}
+                    </div>
+                `;
+            }
+            
+            display.innerHTML = `
+                <h3>🌊 Water Segmentation</h3>
+                <div class="image-container">
+                    <img src="data:image/jpeg;base64,${data.image}" alt="Segmentation">
+                </div>
+                <div class="image-timestamp">${timestamp}</div>
+                ${dataHtml}
+            `;
+            
+            addActivity(
+                'Segmentation',
+                'Water Analysis Complete',
+                data.data ? data.data.navigability : 'Processing complete'
+            );
+        });
+        
+        socket.on('new_yolo_detection', (data) => {
+            yoloCount++;
+            document.getElementById('yolo-count').textContent = yoloCount;
+            
+            const display = document.getElementById('yolo-display');
+            const timestamp = new Date(data.timestamp).toLocaleString();
+            
+            display.innerHTML = `
+                <h3>🎯 Vessel Detection</h3>
+                <div class="image-container">
+                    <img src="data:image/jpeg;base64,${data.image}" alt="YOLO Detection">
+                </div>
+                <div class="image-timestamp">${timestamp}</div>
+            `;
+            
+            addActivity(
+                'YOLO',
+                'Vessel Detection Complete',
+                `Analysis #${yoloCount} finished`
+            );
+        });
+        
+        function addActivity(type, title, detail) {
+            const log = document.getElementById('activity-log');
+            const item = document.createElement('div');
+            item.className = 'activity-item';
+            
+            const now = new Date().toLocaleTimeString();
+            item.innerHTML = `
+                <div class="activity-time">${now}</div>
+                <div class="activity-title">${title}</div>
+                <div class="activity-detail">${detail}</div>
+            `;
+            
+            log.insertBefore(item, log.firstChild);
+            
+            // Keep only last 20 items
+            while (log.children.length > 20) {
+                log.removeChild(log.lastChild);
+            }
+        }
+        
+        function loadInitialData() {
+            // Load latest images on connect
+            fetch('/api/latest_images')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.segmentation) {
+                        socket.emit('new_segmentation', {
+                            timestamp: data.segmentation.timestamp,
+                            image: data.segmentation.data
+                        });
+                    }
+                    if (data.yolo) {
+                        socket.emit('new_yolo_detection', {
+                            timestamp: data.yolo.timestamp,
+                            image: data.yolo.data
+                        });
+                    }
+                })
+                .catch(e => console.error('Failed to load initial data:', e));
+            
+            // Load vessel status
+            fetch('/api/vessel')
+                .then(r => r.json())
+                .then(data => socket.emit('vessel_update', data))
+                .catch(e => console.error('Failed to load vessel status:', e));
+        }
+        
+        // Refresh vessel status every 10 seconds
+        setInterval(() => {
+            fetch('/api/vessel')
+                .then(r => r.json())
+                .then(data => {
+                    document.getElementById('vessel-lat').textContent = data.latitude.toFixed(4);
+                    document.getElementById('vessel-lon').textContent = data.longitude.toFixed(4);
+                    document.getElementById('vessel-heading').textContent = data.heading.toFixed(1) + '°';
+                    document.getElementById('vessel-speed').textContent = data.speed.toFixed(1) + ' kts';
+                })
+                .catch(e => console.error('Failed to update vessel status:', e));
+        }, 10000);
+    </script>
+</body>
+</html>

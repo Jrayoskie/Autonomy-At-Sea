@@ -1,0 +1,51 @@
+# Environment
+.env
+*.env
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Model weights (Prevents GitHub 100MB limit rejections)
+*.pt
+# !models/*.pt
+
+# Video/Output Safety Catch-All
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# Dataset assets
+perception/dataset/images/
+perception/dataset/labels/
+perception/dataset/**/*.cache
+perception/data_sources/
+*.cache
+**/dataset/**/*.png
+**/dataset/**/*.jpg
+**/dataset/**/*.json
+
+# Evaluation JSON reports
+perception/evaluation/*.json
+
+# Training outputs
+runs/
+# !runs/perception_sanity/
+# !runs/perception_baseline/
+runs/**/*.mp4
+runs/**/*.jpg
+runs/**/predict/images/
+runs/**/*.cache
+
+# Legacy / Phase 0 artifacts
+/annotation_log.txt
+/output/
+/converted_videos_5fps/
+/raw_videos/
+/scraped_raw_videos/
+/scraped_converted_videos_5fps/
+/input/
+/test_videos/

@@ -1,0 +1,19 @@
+# VENV @ Root
+venv/
+myenv
+# Ignore Images/Masks
+vision/data/
+
+#Misc
+**/.DS_Store
+
+__pycache__
+
+# Checkpoint Files
+*.pth
+
+# Testing folder for API
+# api/images
+
+#VS Code setting
+.vscode/

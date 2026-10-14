@@ -1,0 +1,17 @@
+# perception/dataset/data.yaml
+
+# Paths can be relative to where you run the training script, or absolute
+train: ./images/train
+val: ./images/val
+test: ./images/test
+
+# Number of classes
+nc: 5
+
+# Class names (MUST match the index order from your distribution script)
+names:
+  0: Sailboat
+  1: Powerboat
+  2: Large Commercial Vessel
+  3: Small Craft
+  4: Non-Vessel Obstacle

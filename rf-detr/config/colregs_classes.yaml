@@ -1,0 +1,256 @@
+# ==============================================================================
+# RF-DETR COLREGS CLASSES CONFIGURATION
+# ==============================================================================
+#
+# Maritime vessel and navigation aid classes for COLREGS-compliant detection.
+# These classes are designed to map directly to COLREGS Rule 18 priorities.
+#
+# COLREGS RULE 18 HIERARCHY:
+# --------------------------
+# When vessels meet, the vessel with LOWER priority must give way:
+#
+# Priority 1 (Highest - stand-on): Restricted/Not under command
+# Priority 2: Constrained/Fishing/Sailing
+# Priority 3: Power-driven vessels
+# Priority 4: Small craft (no specific COLREGS mention, but common sense)
+# Priority 5: Navigation aids (not vessels, but must be avoided)
+# Priority 6: Unknown/Other
+#
+# ==============================================================================
+
+# Number of classes for model configuration
+num_classes: 18
+
+# Category definitions
+# Format matches COCO categories with additional COLREGS metadata
+categories:
+  # ==========================================================================
+  # PRIORITY 1: Vessels Restricted in Ability to Maneuver
+  # COLREGS Rule 3(g): Cannot deviate from course
+  # ==========================================================================
+  - id: 1
+    name: vessel_restricted
+    supercategory: vessel_special
+    priority: 1
+    description: >
+      Vessel restricted in ability to maneuver. Examples: dredgers,
+      vessels laying cables/pipes, minesweepers. Displays ball-diamond-ball
+      day shapes or red-white-red lights at night.
+    colregs_rule: "Rule 3(g), 18(a)(iii)"
+    
+  - id: 2
+    name: vessel_aground
+    supercategory: vessel_special
+    priority: 1
+    description: >
+      Vessel aground. Displays three balls vertically or two red lights
+      with anchor light. Cannot maneuver.
+    colregs_rule: "Rule 30(d)"
+
+  # ==========================================================================
+  # PRIORITY 2: Vessels with Special Status
+  # ==========================================================================
+  - id: 3
+    name: vessel_sailing
+    supercategory: vessel_sailing
+    priority: 2
+    description: >
+      Sailing vessel proceeding under sail alone (no engine).
+      Power-driven vessels must give way per Rule 18(a)(iv).
+    colregs_rule: "Rule 18(a)(iv)"
+    
+  - id: 4
+    name: vessel_fishing
+    supercategory: vessel_fishing
+    priority: 2
+    description: >
+      Vessel engaged in fishing with nets, lines, or trawls.
+      NOT a vessel merely trolling. Shows basket/cone shapes.
+    colregs_rule: "Rule 3(d), 18(a)(iii)"
+    
+  - id: 5
+    name: vessel_towing
+    supercategory: vessel_special
+    priority: 2
+    description: >
+      Vessel engaged in towing operation. Shows diamond shape or
+      yellow towing light at stern.
+    colregs_rule: "Rule 24"
+
+  # ==========================================================================
+  # PRIORITY 3: Power-Driven Vessels
+  # Must give way to all above categories
+  # ==========================================================================
+  - id: 6
+    name: vessel_motor
+    supercategory: vessel_power
+    priority: 3
+    description: >
+      General power-driven vessel. Includes recreational motorboats,
+      small commercial vessels not in other categories.
+    colregs_rule: "Rule 23"
+    
+  - id: 7
+    name: vessel_cargo
+    supercategory: vessel_power
+    priority: 3
+    description: >
+      Cargo vessel / freighter. May be constrained by draft in
+      shallow waters (then priority 2).
+    colregs_rule: "Rule 23"
+    
+  - id: 8
+    name: vessel_tanker
+    supercategory: vessel_power
+    priority: 3
+    description: >
+      Tanker vessel. Often constrained by draft. If displaying
+      constrained signals, treat as priority 2.
+    colregs_rule: "Rule 23, 28"
+    
+  - id: 9
+    name: vessel_passenger
+    supercategory: vessel_power
+    priority: 3
+    description: >
+      Passenger ferry or cruise ship. Standard power-driven rules apply
+      unless constrained by draft.
+    colregs_rule: "Rule 23"
+
+  # ==========================================================================
+  # PRIORITY 4: Small Craft
+  # Should give way to larger vessels, exercise caution
+  # ==========================================================================
+  - id: 10
+    name: vessel_small
+    supercategory: vessel_small
+    priority: 4
+    description: >
+      Small boat, dinghy, or tender. Less than 7m or 12m.
+      May not be visible on radar; exercise caution.
+    colregs_rule: "Rule 22, 25"
+    
+  - id: 11
+    name: vessel_kayak
+    supercategory: vessel_small
+    priority: 4
+    description: >
+      Kayak, canoe, or paddleboard. Very low profile,
+      difficult to see. Exercise extreme caution.
+    colregs_rule: "Rule 25"
+    
+  - id: 12
+    name: vessel_jetski
+    supercategory: vessel_small
+    priority: 4
+    description: >
+      Personal watercraft (PWC/Jet Ski). Highly maneuverable
+      but unpredictable movement patterns.
+    colregs_rule: "Rule 23"
+
+  # ==========================================================================
+  # PRIORITY 5: Navigation Aids
+  # Not vessels, but must be avoided; mark safe water
+  # ==========================================================================
+  - id: 13
+    name: buoy_red
+    supercategory: navigation_aid
+    priority: 5
+    description: >
+      Red lateral buoy. IALA Region A: port side entering harbor.
+      IALA Region B: starboard side entering harbor.
+    colregs_rule: "N/A - Chart/IALA"
+    
+  - id: 14
+    name: buoy_green
+    supercategory: navigation_aid
+    priority: 5
+    description: >
+      Green lateral buoy. IALA Region A: starboard side entering.
+      IALA Region B: port side entering harbor.
+    colregs_rule: "N/A - Chart/IALA"
+    
+  - id: 15
+    name: buoy_yellow
+    supercategory: navigation_aid
+    priority: 5
+    description: >
+      Yellow/special mark buoy. Marks special areas like
+      military zones, cables, recreation areas.
+    colregs_rule: "N/A - Chart/IALA"
+    
+  - id: 16
+    name: buoy_cardinal
+    supercategory: navigation_aid
+    priority: 5
+    description: >
+      Cardinal mark buoy. Indicates safe water direction
+      relative to hazard (N/E/S/W quadrants).
+    colregs_rule: "N/A - Chart/IALA"
+
+  # ==========================================================================
+  # PRIORITY 6: Other Objects
+  # Avoid collision; cannot give/take way
+  # ==========================================================================
+  - id: 17
+    name: debris
+    supercategory: hazard
+    priority: 6
+    description: >
+      Floating debris, log, container, or other hazard.
+      Avoid collision; report if navigation hazard.
+    colregs_rule: "N/A"
+    
+  - id: 18
+    name: unknown
+    supercategory: unknown
+    priority: 6
+    description: >
+      Unknown or unclassified object. Exercise caution,
+      give wide berth until identified.
+    colregs_rule: "Rule 2 - Responsibility"
+
+# ==============================================================================
+# CLASS NAME MAPPING
+# For compatibility with different formats
+# ==============================================================================
+class_names:
+  - vessel_restricted
+  - vessel_aground
+  - vessel_sailing
+  - vessel_fishing
+  - vessel_towing
+  - vessel_motor
+  - vessel_cargo
+  - vessel_tanker
+  - vessel_passenger
+  - vessel_small
+  - vessel_kayak
+  - vessel_jetski
+  - buoy_red
+  - buoy_green
+  - buoy_yellow
+  - buoy_cardinal
+  - debris
+  - unknown
+
+# Priority mapping (class_id -> priority)
+priority_map:
+  1: 1   # vessel_restricted
+  2: 1   # vessel_aground
+  3: 2   # vessel_sailing
+  4: 2   # vessel_fishing
+  5: 2   # vessel_towing
+  6: 3   # vessel_motor
+  7: 3   # vessel_cargo
+  8: 3   # vessel_tanker
+  9: 3   # vessel_passenger
+  10: 4  # vessel_small
+  11: 4  # vessel_kayak
+  12: 4  # vessel_jetski
+  13: 5  # buoy_red
+  14: 5  # buoy_green
+  15: 5  # buoy_yellow
+  16: 5  # buoy_cardinal
+  17: 6  # debris
+  18: 6  # unknown

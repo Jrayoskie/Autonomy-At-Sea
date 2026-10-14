@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Unified Editor - {{ nav_info.mode|upper }}</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background: #2b2b2b;
+            color: #fff;
+        }
+        #container {
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+        #header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #383838;
+            border-radius: 8px;
+        }
+        #nav-controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .nav-btn {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            background: #4CAF50;
+            color: white;
+            font-weight: bold;
+        }
+        .nav-btn:hover {
+            background: #45a049;
+        }
+        .nav-btn:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+        #mode-badge {
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        .mode-mask { background: #2196F3; }
+        .mode-yolo { background: #FF5722; }
+        #canvas-container {
+            position: relative;
+            display: inline-block;
+            border: 2px solid #555;
+        }
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+        #controls {
+            margin: 20px 0;
+            padding: 20px;
+            background: #383838;
+            border-radius: 8px;
+        }
+        .control-group {
+            margin: 15px 0;
+        }
+        label {
+            display: inline-block;
+            width: 150px;
+            font-weight: bold;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            font-size: 14px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            background: #4CAF50;
+            color: white;
+        }
+        button:hover { background: #45a049; }
+        button.secondary { background: #008CBA; }
+        button.secondary:hover { background: #007399; }
+        button.danger { background: #f44336; }
+        button.danger:hover { background: #da190b; }
+        input[type="range"] { width: 300px; }
+        select {
+            padding: 8px;
+            font-size: 14px;
+            border-radius: 4px;
+            background: #555;
+            color: white;
+            border: 1px solid #777;
+        }
+        #status {
+            padding: 10px;
+            margin: 10px 0;
+            background: #4CAF50;
+            border-radius: 4px;
+            display: none;
+        }
+        .mode-water { background: #008CBA !important; }
+        .mode-land { background: #f44336 !important; }
+        .info {
+            color: #aaa;
+            font-size: 12px;
+            margin-top: 5px;
+        }
+        .bbox {
+            position: absolute;
+            border: 2px solid #ff0000;
+            background: rgba(255, 0, 0, 0.2);
+            cursor: move;
+        }
+        .bbox-handle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #00f;
+            border: 1px solid #000;
+            cursor: nwse-resize;
+        }
+        .bbox-label {
+            position: absolute;
+            top: -20px;
+            left: 0;
+            background: rgba(255, 0, 0, 0.8);
+            color: white;
+            padding: 2px 5px;
+            font-size: 11px;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="header">
+            <div>
+                <h1 style="margin: 0;">🎨 Unified Editor</h1>
+                <div style="color: #aaa; font-size: 14px; margin-top: 5px;">
+                    File {{ nav_info.current }} of {{ nav_info.total }}: {{ nav_info.filename }}
+                </div>
+            </div>
+            <div id="nav-controls">
+                <button class="nav-btn" onclick="navigate('prev')" {% if not nav_info.has_prev %}disabled{% endif %}>
+                    ← Previous
+                </button>
+                <span id="mode-badge" class="mode-{{ nav_info.mode }}">
+                    {{ 'MASK EDITOR' if nav_info.mode == 'mask' else 'YOLO ANNOTATIONS' }}
+                </span>
+                <button class="nav-btn" onclick="navigate('next')" {% if not nav_info.has_next %}disabled{% endif %}>
+                    Next →
+                </button>
+            </div>
+        </div>
+        
+        {% if editor_mode == 'mask' %}
+        <!-- MASK EDITOR CONTROLS -->
+        <div id="controls">
+            <div class="control-group">
+                <label>Brush Size:</label>
+                <input type="range" id="brushSize" min="5" max="100" value="40" />
+                <span id="brushSizeValue">40</span> px
+            </div>
+            
+            <div class="control-group">
+                <label>Mode:</label>
+                <button id="waterBtn" class="mode-water" onclick="setMode('water')">💧 Water (W key)</button>
+                <button id="landBtn" onclick="setMode('land')">🏔️ Land (N key)</button>
+            </div>
+            
+            <div class="control-group">
+                <label>Brush Shape:</label>
+                <button id="squareBtn" class="mode-water" onclick="setBrushShape('square')">⬛ Square</button>
+                <button id="circleBtn" onclick="setBrushShape('circle')">⚫ Circle (Shift+C)</button>
+                <button id="diamondBtn" onclick="setBrushShape('diamond')">🔶 Diamond (Shift+D)</button>
+            </div>
+            
+            <div class="control-group">
+                <label>Actions:</label>
+                <button onclick="undo()">↶ Undo (Z)</button>
+                <button onclick="redo()">↷ Redo (Y)</button>
+                <button class="secondary" onclick="saveMask()">💾 Save Mask</button>
+            </div>
+            
+            <div class="info">
+                <p><strong>🖌️ Brush Controls:</strong></p>
+                <ul style="margin: 5px 0; padding-left: 20px;">
+                    <li><strong>W + Click/Drag:</strong> Paint Water</li>
+                    <li><strong>N + Click/Drag:</strong> Paint Land</li>
+                    <li><strong>Shift+W + Click & Drag:</strong> Select rectangle area → Fill with Water</li>
+                    <li><strong>Shift+N + Click & Drag:</strong> Select rectangle area → Fill with Land</li>
+                </ul>
+                <p><strong>🎨 Brush Shapes:</strong> Shift+C=Circle | Shift+D=Diamond | Square (default)</p>
+                <p><strong>⌨️ Navigation:</strong> Arrow Keys to switch files | Z=Undo | Y=Redo</p>
+            </div>
+        </div>
+        {% else %}
+        <!-- YOLO EDITOR CONTROLS -->
+        <div id="controls">
+            <div class="control-group">
+                <label>Vessel Class:</label>
+                <select id="vesselClass">
+                    <option value="0">Power Driven Vessel</option>
+                    <option value="1">Sailing Vessel</option>
+                    <option value="2">Vessel Engaged In Fishing</option>
+                    <option value="3">Seaplane</option>
+                    <option value="4">Vessel Not Under Command</option>
+                    <option value="5">Vessel Restricted In Her Ability To Manoeuvre</option>
+                    <option value="6">Vessel Constrained By Her Draught</option>
+                    <option value="7">Non Vessel Object</option>
+                </select>
+            </div>
+            
+            <div class="control-group">
+                <label>Actions:</label>
+                <button onclick="addBox()">➕ Add Box (A)</button>
+                <button class="danger" onclick="deleteSelected()">🗑️ Delete Selected (Delete)</button>
+                <button class="secondary" onclick="saveYOLO()">💾 Save Annotations</button>
+            </div>
+            
+            <div class="info">
+                <p><strong>Click and drag</strong> to create a new box | <strong>Drag boxes</strong> to move | <strong>Drag corners</strong> to resize</p>
+            </div>
+        </div>
+        {% endif %}
+        
+        <div id="status"></div>
+        
+        <div id="canvas-container">
+            <canvas id="canvas"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const EDITOR_MODE = '{{ editor_mode }}';
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let originalImage = new Image();
+        
+        // Navigation
+        function navigate(direction) {
+            window.location.href = '/navigate/' + direction;
+        }
+        
+        // Keyboard navigation
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' && {{ 'true' if nav_info.has_prev else 'false' }}) {
+                navigate('prev');
+            } else if (e.key === 'ArrowRight' && {{ 'true' if nav_info.has_next else 'false' }}) {
+                navigate('next');
+            }
+        });
+        
+        {% if editor_mode == 'mask' %}
+        // ============ MASK EDITOR LOGIC ============
+        let maskData = null;
+        let overlayVisible = true;
+        let currentMode = 'water';
+        let brushSize = 40;
+        let brushShape = 'square';
+        let rectSelectMode = false;
+        let rectSelectStart = null;
+        let isDrawing = false;
+        let history = [];
+        let historyIndex = -1;
+        let wKeyPressed = false;
+        let nKeyPressed = false;
+        
+        function loadMaskEditor() {
+            originalImage.onload = function() {
+                canvas.width = originalImage.width;
+                canvas.height = originalImage.height;
+                
+                const maskImg = new Image();
+                maskImg.onload = function() {
+                    const tempCanvas = document.createElement('canvas');
+                    tempCanvas.width = maskImg.width;
+                    tempCanvas.height = maskImg.height;
+                    const tempCtx = tempCanvas.getContext('2d');
+                    tempCtx.drawImage(maskImg, 0, 0);
+                    
+                    const imgData = tempCtx.getImageData(0, 0, maskImg.width, maskImg.height);
+                    maskData = new Uint8ClampedArray(imgData.width * imgData.height);
+                    
+                    for (let i = 0; i < maskData.length; i++) {
+                        maskData[i] = imgData.data[i * 4];
+                    }
+                    
+                    saveHistory();
+                    render();
+                };
+                maskImg.src = "{{ mask_data }}";
+            };
+            originalImage.src = "{{ image_data }}";
+        }
+        
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(originalImage, 0, 0);
+            
+            if (overlayVisible && maskData) {
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const data = imageData.data;
+                
+                for (let i = 0; i < maskData.length; i++) {
+                    if (maskData[i] > 128) {
+                        const idx = i * 4;
+                        data[idx] = data[idx] * 0.6;
+                        data[idx + 1] = data[idx + 1] * 0.6;
+                        data[idx + 2] = Math.min(255, data[idx + 2] * 0.6 + 255 * 0.4);
+                    }
+                }
+                
+                ctx.putImageData(imageData, 0, 0);
+            }
+        }
+        
+        function setMode(mode) {
+            currentMode = mode;
+            document.getElementById('waterBtn').classList.remove('mode-water');
+            document.getElementById('landBtn').classList.remove('mode-land');
+            if (mode === 'water') document.getElementById('waterBtn').classList.add('mode-water');
+            else document.getElementById('landBtn').classList.add('mode-land');
+        }
+        
+        function setBrushShape(shape) {
+            brushShape = shape;
+            document.getElementById('squareBtn').classList.remove('mode-water');
+            document.getElementById('circleBtn').classList.remove('mode-water');
+            document.getElementById('diamondBtn').classList.remove('mode-water');
+            if (shape === 'square') document.getElementById('squareBtn').classList.add('mode-water');
+            else if (shape === 'circle') document.getElementById('circleBtn').classList.add('mode-water');
+            else if (shape === 'diamond') document.getElementById('diamondBtn').classList.add('mode-water');
+            showStatus(`Brush shape: ${shape}`);
+        }
+        
+        function paint(x, y) {
+            const color = currentMode === 'water' ? 255 : 0;
+            const radius = brushSize;
+            
+            for (let dy = -radius; dy <= radius; dy++) {
+                for (let dx = -radius; dx <= radius; dx++) {
+                    let shouldPaint = false;
+                    if (brushShape === 'square') shouldPaint = true;
+                    else if (brushShape === 'circle') shouldPaint = (dx*dx + dy*dy <= radius*radius);
+                    else if (brushShape === 'diamond') shouldPaint = (Math.abs(dx) + Math.abs(dy) <= radius);
+                    
+                    if (shouldPaint) {
+                        const px = Math.floor(x + dx);
+                        const py = Math.floor(y + dy);
+                        if (px >= 0 && px < canvas.width && py >= 0 && py < canvas.height) {
+                            maskData[py * canvas.width + px] = color;
+                        }
+                    }
+                }
+            }
+            render();
+        }
+        
+        function paintRectangle(x1, y1, x2, y2) {
+            const color = currentMode === 'water' ? 255 : 0;
+            const minX = Math.max(0, Math.min(x1, x2));
+            const maxX = Math.min(canvas.width - 1, Math.max(x1, x2));
+            const minY = Math.max(0, Math.min(y1, y2));
+            const maxY = Math.min(canvas.height - 1, Math.max(y1, y2));
+            
+            for (let y = minY; y <= maxY; y++) {
+                for (let x = minX; x <= maxX; x++) {
+                    maskData[y * canvas.width + x] = color;
+                }
+            }
+            
+            const area = (maxX - minX + 1) * (maxY - minY + 1);
+            showStatus(`Filled ${area} pixels with ${currentMode === 'water' ? 'water' : 'land'}`);
+            render();
+        }
+        
+        function saveHistory() {
+            history = history.slice(0, historyIndex + 1);
+            history.push(new Uint8ClampedArray(maskData));
+            historyIndex++;
+            if (history.length > 50) {
+                history.shift();
+                historyIndex--;
+            }
+        }
+        
+        function undo() {
+            if (historyIndex > 0) {
+                historyIndex--;
+                maskData = new Uint8ClampedArray(history[historyIndex]);
+                render();
+                showStatus(`Undo (${historyIndex + 1}/${history.length})`);
+            }
+        }
+        
+        function redo() {
+            if (historyIndex < history.length - 1) {
+                historyIndex++;
+                maskData = new Uint8ClampedArray(history[historyIndex]);
+                render();
+                showStatus(`Redo (${historyIndex + 1}/${history.length})`);
+            }
+        }
+        
+        function saveMask() {
+            showStatus('Saving mask...');
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            
+            const imageData = tempCtx.createImageData(canvas.width, canvas.height);
+            for (let i = 0; i < maskData.length; i++) {
+                const idx = i * 4;
+                imageData.data[idx] = maskData[i];
+                imageData.data[idx+1] = maskData[i];
+                imageData.data[idx+2] = maskData[i];
+                imageData.data[idx+3] = 255;
+            }
+            tempCtx.putImageData(imageData, 0, 0);
+            
+            tempCanvas.toBlob((blob) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('POST', '/save_mask', true);
+                    xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+                    xhr.onload = function() {
+                        if (xhr.status === 200) {
+                            showStatus('✓ Mask saved and training dataset created!');
+                        } else {
+                            showStatus('✗ Save failed: ' + xhr.statusText);
+                        }
+                    };
+                    xhr.send('maskData=' + encodeURIComponent(reader.result));
+                };
+                reader.readAsDataURL(blob);
+            }, 'image/png', 0.0);
+        }
+        
+        canvas.addEventListener('mousedown', (e) => {
+            if (wKeyPressed || nKeyPressed) {
+                const rect = canvas.getBoundingClientRect();
+                const x = Math.floor(e.clientX - rect.left);
+                const y = Math.floor(e.clientY - rect.top);
+                
+                // Check for Shift key - start rectangle selection
+                if (e.shiftKey) {
+                    console.log('Shift key detected! Starting rectangle mode');
+                    rectSelectMode = true;
+                    rectSelectStart = {x, y};
+                    isDrawing = false;
+                } else {
+                    // Normal brush painting
+                    isDrawing = true;
+                    rectSelectMode = false;
+                    paint(x, y);
+                }
+            }
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = Math.floor(e.clientX - rect.left);
+            const y = Math.floor(e.clientY - rect.top);
+            
+            if (rectSelectMode && rectSelectStart) {
+                // Show rectangle selection preview
+                render();  // Redraw base
+                ctx.strokeStyle = currentMode === 'water' ? '#00BFFF' : '#FF4444';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(
+                    rectSelectStart.x, 
+                    rectSelectStart.y, 
+                    x - rectSelectStart.x, 
+                    y - rectSelectStart.y
+                );
+                ctx.setLineDash([]);
+            } else if (isDrawing) {
+                paint(x, y);
+            } else if (wKeyPressed || nKeyPressed) {
+                // Show brush cursor preview
+                render();  // Redraw base
+                ctx.strokeStyle = currentMode === 'water' ? '#00BFFF' : '#FF4444';
+                ctx.lineWidth = 2;
+                
+                // Draw preview based on brush shape
+                if (brushShape === 'square') {
+                    ctx.strokeRect(x - brushSize, y - brushSize, brushSize * 2, brushSize * 2);
+                } else if (brushShape === 'circle') {
+                    ctx.beginPath();
+                    ctx.arc(x, y, brushSize, 0, 2 * Math.PI);
+                    ctx.stroke();
+                } else if (brushShape === 'diamond') {
+                    ctx.beginPath();
+                    ctx.moveTo(x, y - brushSize);
+                    ctx.lineTo(x + brushSize, y);
+                    ctx.lineTo(x, y + brushSize);
+                    ctx.lineTo(x - brushSize, y);
+                    ctx.closePath();
+                    ctx.stroke();
+                }
+            }
+        });
+        
+        canvas.addEventListener('mouseup', (e) => {
+            if (rectSelectMode && rectSelectStart) {
+                // Complete rectangle selection
+                const rect = canvas.getBoundingClientRect();
+                const x = Math.floor(e.clientX - rect.left);
+                const y = Math.floor(e.clientY - rect.top);
+                paintRectangle(rectSelectStart.x, rectSelectStart.y, x, y);
+                saveHistory();
+                rectSelectMode = false;
+                rectSelectStart = null;
+                render();  // Redraw to remove preview box
+            } else if (isDrawing) {
+                isDrawing = false;
+                saveHistory();
+            }
+        });
+        
+        document.getElementById('brushSize').addEventListener('input', (e) => {
+            brushSize = parseInt(e.target.value);
+            document.getElementById('brushSizeValue').textContent = brushSize;
+        });
+        
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'w' || e.key === 'W') { wKeyPressed = true; setMode('water'); }
+            else if (e.key === 'n' || e.key === 'N') { nKeyPressed = true; setMode('land'); }
+            else if (e.shiftKey && (e.key === 'C' || e.key === 'c')) setBrushShape('circle');
+            else if (e.shiftKey && (e.key === 'D' || e.key === 'd')) setBrushShape('diamond');
+            else if (e.key === 'z' || e.key === 'Z') undo();
+            else if (e.key === 'y' || e.key === 'Y') redo();
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'w' || e.key === 'W') wKeyPressed = false;
+            else if (e.key === 'n' || e.key === 'N') nKeyPressed = false;
+        });
+        
+        loadMaskEditor();
+        
+        {% else %}
+        // ============ YOLO EDITOR LOGIC ============
+        let boxes = [];
+        let selectedBox = null;
+        let dragMode = null;  // 'move', 'resize', or null
+        let dragStart = null;
+        let isCreatingBox = false;
+        let newBoxStart = null;
+        
+        function loadYOLOEditor() {
+            originalImage.onload = function() {
+                canvas.width = originalImage.width;
+                canvas.height = originalImage.height;
+                
+                // Load annotations
+                const annotations = {{ annotations | tojson }};
+                boxes = annotations.map((ann, idx) => ({
+                    id: idx,
+                    class_id: ann.class_id,
+                    x: (ann.center_x - ann.width / 2) * canvas.width,
+                    y: (ann.center_y - ann.height / 2) * canvas.height,
+                    width: ann.width * canvas.width,
+                    height: ann.height * canvas.height
+                }));
+                
+                renderYOLO();
+            };
+            originalImage.src = "{{ image_data }}";
+        }
+        
+        function renderYOLO() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(originalImage, 0, 0);
+            
+            // Draw boxes
+            boxes.forEach((box, idx) => {
+                ctx.strokeStyle = selectedBox === idx ? '#00ff00' : '#ff0000';
+                ctx.lineWidth = selectedBox === idx ? 3 : 2;
+                ctx.strokeRect(box.x, box.y, box.width, box.height);
+                
+                // Fill
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.2)';
+                ctx.fillRect(box.x, box.y, box.width, box.height);
+                
+                // Label
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.8)';
+                ctx.fillRect(box.x, box.y - 20, 100, 20);
+                ctx.fillStyle = '#fff';
+                ctx.font = '12px Arial';
+                ctx.fillText(`Class ${box.class_id}`, box.x + 5, box.y - 5);
+                
+                // Resize handles (if selected)
+                if (selectedBox === idx) {
+                    ctx.fillStyle = '#0000ff';
+                    const handles = [
+                        [box.x, box.y],
+                        [box.x + box.width, box.y],
+                        [box.x, box.y + box.height],
+                        [box.x + box.width, box.y + box.height]
+                    ];
+                    handles.forEach(([hx, hy]) => {
+                        ctx.fillRect(hx - 5, hy - 5, 10, 10);
+                    });
+                }
+            });
+            
+            // Draw box being created
+            if (isCreatingBox && newBoxStart) {
+                const rect = canvas.getBoundingClientRect();
+                ctx.strokeStyle = '#00ff00';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(
+                    newBoxStart.x,
+                    newBoxStart.y,
+                    dragStart.x - newBoxStart.x,
+                    dragStart.y - newBoxStart.y
+                );
+                ctx.setLineDash([]);
+            }
+        }
+        
+        function getBoxAt(x, y) {
+            for (let i = boxes.length - 1; i >= 0; i--) {
+                const box = boxes[i];
+                if (x >= box.x && x <= box.x + box.width &&
+                    y >= box.y && y <= box.y + box.height) {
+                    return i;
+                }
+            }
+            return null;
+        }
+        
+        function getHandleAt(x, y, boxIdx) {
+            if (boxIdx === null) return null;
+            const box = boxes[boxIdx];
+            const handles = [
+                { x: box.x, y: box.y, type: 'tl' },
+                { x: box.x + box.width, y: box.y, type: 'tr' },
+                { x: box.x, y: box.y + box.height, type: 'bl' },
+                { x: box.x + box.width, y: box.y + box.height, type: 'br' }
+            ];
+            
+            for (let h of handles) {
+                if (Math.abs(x - h.x) < 10 && Math.abs(y - h.y) < 10) {
+                    return h.type;
+                }
+            }
+            return null;
+        }
+        
+        function addBox() {
+            const classId = parseInt(document.getElementById('vesselClass').value);
+            const w = canvas.width * 0.2;
+            const h = canvas.height * 0.2;
+            boxes.push({
+                id: boxes.length,
+                class_id: classId,
+                x: (canvas.width - w) / 2,
+                y: (canvas.height - h) / 2,
+                width: w,
+                height: h
+            });
+            selectedBox = boxes.length - 1;
+            renderYOLO();
+            showStatus('Box added');
+        }
+        
+        function deleteSelected() {
+            if (selectedBox !== null) {
+                boxes.splice(selectedBox, 1);
+                selectedBox = null;
+                renderYOLO();
+                showStatus('Box deleted');
+            }
+        }
+        
+        function saveYOLO() {
+            const annotations = boxes.map(box => ({
+                class_id: box.class_id,
+                center_x: (box.x + box.width / 2) / canvas.width,
+                center_y: (box.y + box.height / 2) / canvas.height,
+                width: box.width / canvas.width,
+                height: box.height / canvas.height
+            }));
+            
+            fetch('/save_yolo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ annotations })
+            })
+            .then(r => r.json())
+            .then(data => showStatus(data.message))
+            .catch(e => showStatus('Save failed: ' + e));
+        }
+        
+        canvas.addEventListener('mousedown', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            const handle = getHandleAt(x, y, selectedBox);
+            if (handle) {
+                dragMode = 'resize-' + handle;
+                dragStart = { x, y };
+                return;
+            }
+            
+            const boxIdx = getBoxAt(x, y);
+            if (boxIdx !== null) {
+                selectedBox = boxIdx;
+                dragMode = 'move';
+                dragStart = { x: x - boxes[boxIdx].x, y: y - boxes[boxIdx].y };
+                renderYOLO();
+            } else {
+                // Start creating new box
+                isCreatingBox = true;
+                newBoxStart = { x, y };
+                dragStart = { x, y };
+                selectedBox = null;
+            }
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            if (isCreatingBox) {
+                dragStart = { x, y };
+                renderYOLO();
+            } else if (dragMode === 'move' && selectedBox !== null) {
+                boxes[selectedBox].x = x - dragStart.x;
+                boxes[selectedBox].y = y - dragStart.y;
+                renderYOLO();
+            } else if (dragMode && dragMode.startsWith('resize-') && selectedBox !== null) {
+                const box = boxes[selectedBox];
+                const handle = dragMode.split('-')[1];
+                
+                if (handle.includes('t')) box.height += (box.y - y); box.y = y;
+                if (handle.includes('b')) box.height = y - box.y;
+                if (handle.includes('l')) box.width += (box.x - x); box.x = x;
+                if (handle.includes('r')) box.width = x - box.x;
+                
+                renderYOLO();
+            }
+        });
+        
+        canvas.addEventListener('mouseup', (e) => {
+            if (isCreatingBox && newBoxStart) {
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                const classId = parseInt(document.getElementById('vesselClass').value);
+                const minX = Math.min(newBoxStart.x, x);
+                const minY = Math.min(newBoxStart.y, y);
+                const width = Math.abs(x - newBoxStart.x);
+                const height = Math.abs(y - newBoxStart.y);
+                
+                if (width > 10 && height > 10) {
+                    boxes.push({
+                        id: boxes.length,
+                        class_id: classId,
+                        x: minX,
+                        y: minY,
+                        width: width,
+                        height: height
+                    });
+                    selectedBox = boxes.length - 1;
+                }
+            }
+            
+            isCreatingBox = false;
+            newBoxStart = null;
+            dragMode = null;
+            dragStart = null;
+            renderYOLO();
+        });
+        
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'a' || e.key === 'A') addBox();
+            else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
+        });
+        
+        loadYOLOEditor();
+        {% endif %}
+        
+        function showStatus(message) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.style.display = 'block';
+            setTimeout(() => status.style.display = 'none', 3000);
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+# ==============================================================================
+# RF-DETR TRAINING CONFIGURATION
+# ==============================================================================
+#
+# Default training configuration for RF-DETR maritime detection.
+# Optimized for Jetson Orin Nano deployment.
+#
+# USAGE:
+# ------
+#   from training import TrainingConfig
+#   config = TrainingConfig.load("config/training.yaml")
+#
+# ==============================================================================
+
+# ==============================================================================
+# DATASET CONFIGURATION
+# ==============================================================================
+dataset:
+  # Path to COCO format dataset
+  # Expected structure:
+  #   dataset_dir/
+  #     train/
+  #       images/
+  #       _annotations.coco.json
+  #     val/
+  #       images/
+  #       _annotations.coco.json
+  dir: "data/maritime_coco"
+  
+  # Train/validation split ratio (used when creating dataset)
+  train_ratio: 0.8
+  
+  # Random seed for reproducibility
+  seed: 42
+
+# ==============================================================================
+# MODEL CONFIGURATION
+# ==============================================================================
+model:
+  # Model size: nano, small, medium, large
+  # Recommendations by platform:
+  #   - Jetson Orin Nano: nano (2.3ms latency)
+  #   - Jetson Orin NX: small (3.5ms latency)
+  #   - Jetson AGX Orin: medium (4.4ms latency)
+  #   - Desktop/Server: large (5.6ms latency)
+  size: "nano"
+  
+  # Use pretrained COCO weights for transfer learning
+  pretrained: true
+  
+  # Path to custom checkpoint (null for pretrained)
+  checkpoint: null
+
+# ==============================================================================
+# TRAINING HYPERPARAMETERS
+# ==============================================================================
+training:
+  # Total training epochs
+  epochs: 100
+  
+  # Batch size (reduce for limited GPU memory)
+  # Recommendations:
+  #   - Jetson Orin Nano (8GB): 2-4
+  #   - Jetson Orin NX (16GB): 4-8
+  #   - Desktop (24GB+): 8-16
+  batch_size: 4
+  
+  # Learning rate
+  # Use lower values (1e-5 to 1e-4) for fine-tuning
+  lr: 1e-4
+  
+  # Weight decay (L2 regularization)
+  weight_decay: 1e-4
+  
+  # Gradient clipping max norm
+  gradient_clip: 0.1
+  
+  # Warmup epochs for learning rate
+  warmup_epochs: 5
+  
+  # Learning rate scheduler: cosine, step, plateau
+  lr_scheduler: "cosine"
+
+# ==============================================================================
+# HARDWARE CONFIGURATION
+# ==============================================================================
+hardware:
+  # Device: auto, cuda, cpu
+  # "auto" will use CUDA if available
+  device: "auto"
+  
+  # Number of data loader workers
+  # Reduce if running out of memory
+  num_workers: 4
+  
+  # Mixed precision training (FP16)
+  # Speeds up training and reduces memory
+  mixed_precision: true
+  
+  # Gradient checkpointing
+  # Trades compute for memory - enable for larger models
+  gradient_checkpointing: false
+
+# ==============================================================================
+# LOGGING AND CHECKPOINTS
+# ==============================================================================
+logging:
+  # Output directory for checkpoints and logs
+  output_dir: "output/training"
+  
+  # Log training metrics every N batches
+  log_interval: 10
+  
+  # Save checkpoint every N epochs
+  save_interval: 10
+  
+  # Evaluate on validation set every N epochs
+  eval_interval: 5
+  
+  # Weights & Biases project name (null to disable)
+  wandb_project: null
+
+# ==============================================================================
+# EARLY STOPPING
+# ==============================================================================
+early_stopping:
+  # Enable early stopping
+  enabled: true
+  
+  # Patience: epochs without improvement before stopping
+  patience: 20
+  
+  # Metric to monitor: mAP50, mAP50-95, loss
+  monitor: "mAP50"
+  
+  # Mode: max (for mAP) or min (for loss)
+  mode: "max"
+
+# ==============================================================================
+# DATA AUGMENTATION
+# ==============================================================================
+# RF-DETR handles augmentation internally, but you can specify additional
+# maritime-specific augmentations here for custom data loaders.
+augmentation:
+  # Basic augmentations (handled by RF-DETR)
+  horizontal_flip: true
+  random_resize: true
+  color_jitter: true
+  
+  # Maritime-specific augmentations (for custom implementation)
+  # These simulate conditions common at sea
+  maritime:
+    # Simulate fog/haze
+    fog_probability: 0.1
+    fog_intensity_range: [0.1, 0.3]
+    
+    # Simulate sun glare
+    glare_probability: 0.1
+    glare_intensity_range: [0.2, 0.5]
+    
+    # Simulate salt spray on lens
+    spray_probability: 0.05
+    spray_density_range: [0.01, 0.05]
+    
+    # Simulate wave motion blur
+    motion_blur_probability: 0.1
+    motion_blur_kernel_range: [3, 7]
+
+# ==============================================================================
+# INFERENCE CONFIGURATION
+# ==============================================================================
+inference:
+  # Default confidence threshold
+  confidence_threshold: 0.5
+  
+  # Maximum detections per image
+  max_detections: 100
+  
+  # NMS threshold (RF-DETR may not need this)
+  nms_threshold: 0.5
+
+# ==============================================================================
+# EXPORT CONFIGURATION
+# ==============================================================================
+export:
+  # Export formats after training
+  # Options: pt (PyTorch), onnx, tensorrt
+  formats:
+    - pt
+    
+  # ONNX export settings
+  onnx:
+    opset_version: 17
+    dynamic_axes: true
+    simplify: true
+    
+  # TensorRT settings (for Jetson deployment)
+  tensorrt:
+    fp16: true
+    int8: false
+    workspace_size_gb: 4

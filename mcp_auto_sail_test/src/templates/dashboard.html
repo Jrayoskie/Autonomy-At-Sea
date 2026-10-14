@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maritime MCP Dashboard - Autonomous Navigation</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a192f;
+            color: #e6f1ff;
+            line-height: 1.6;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #1e3a8a 0%, #0c4a6e 100%);
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            border-bottom: 3px solid #3b82f6;
+        }
+        
+        .header h1 {
+            font-size: 28px;
+            color: #60a5fa;
+            margin-bottom: 5px;
+        }
+        
+        .header .subtitle {
+            color: #93c5fd;
+            font-size: 14px;
+        }
+        
+        .container {
+            display: grid;
+            grid-template-columns: 350px 1fr 400px;
+            gap: 20px;
+            padding: 20px;
+            height: calc(100vh - 120px);
+        }
+        
+        .panel {
+            background: #1a2332;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            border: 1px solid #2d3748;
+            overflow-y: auto;
+        }
+        
+        .panel h2 {
+            color: #60a5fa;
+            margin-bottom: 15px;
+            font-size: 18px;
+            border-bottom: 2px solid #3b82f6;
+            padding-bottom: 8px;
+        }
+        
+        /* Control Panel */
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .vessel-status {
+            background: #0f172a;
+            padding: 15px;
+            border-radius: 6px;
+            border-left: 4px solid #10b981;
+        }
+        
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #2d3748;
+        }
+        
+        .status-item:last-child {
+            border-bottom: none;
+        }
+        
+        .status-label {
+            color: #94a3b8;
+            font-size: 13px;
+        }
+        
+        .status-value {
+            color: #e0e7ff;
+            font-weight: bold;
+        }
+        
+        .quick-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        
+        .btn {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(59, 130, 246, 0.4);
+        }
+        
+        .btn-secondary {
+            background: linear-gradient(135deg, #64748b 0%, #475569 100%);
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background: linear-gradient(135deg, #475569 0%, #334155 100%);
+        }
+        
+        .btn-success {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background: linear-gradient(135deg, #059669 0%, #047857 100%);
+        }
+        
+        .btn-warning {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: white;
+        }
+        
+        .btn-warning:hover {
+            background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+        }
+        
+        .custom-input {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #2d3748;
+            border-radius: 6px;
+            background: #0f172a;
+            color: #e0e7ff;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+        
+        .custom-input:focus {
+            outline: none;
+            border-color: #3b82f6;
+        }
+        
+        /* Activity Feed */
+        .activity-feed {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .activity-item {
+            background: #0f172a;
+            padding: 15px;
+            border-radius: 6px;
+            border-left: 4px solid #3b82f6;
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+        
+        .activity-time {
+            color: #64748b;
+            font-size: 11px;
+            margin-bottom: 5px;
+        }
+        
+        .activity-type {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: bold;
+            margin-bottom: 8px;
+        }
+        
+        .type-iteration { background: #1e40af; color: #dbeafe; }
+        .type-tool { background: #7c3aed; color: #ede9fe; }
+        .type-result { background: #059669; color: #d1fae5; }
+        .type-response { background: #0891b2; color: #cffafe; }
+        .type-error { background: #dc2626; color: #fee2e2; }
+        
+        .activity-content {
+            color: #cbd5e1;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+        
+        .tool-call {
+            background: #1e1b4b;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            color: #c4b5fd;
+        }
+        
+        .tool-result {
+            background: #064e3b;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            color: #a7f3d0;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        
+        /* Visualization Panel */
+        .viz-container {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .image-display {
+            background: #0f172a;
+            border-radius: 6px;
+            padding: 15px;
+            text-align: center;
+        }
+        
+        .image-display img {
+            max-width: 100%;
+            border-radius: 4px;
+            border: 2px solid #2d3748;
+        }
+        
+        .image-display h3 {
+            color: #60a5fa;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        
+        .no-image {
+            color: #64748b;
+            padding: 40px;
+            font-style: italic;
+        }
+        
+        .metrics {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        
+        .metric-box {
+            background: #0f172a;
+            padding: 12px;
+            border-radius: 6px;
+            border-left: 4px solid #10b981;
+        }
+        
+        .metric-label {
+            color: #94a3b8;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .metric-value {
+            color: #e0e7ff;
+            font-size: 20px;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        
+        .badge-idle { background: #475569; color: #f1f5f9; }
+        .badge-running { background: #3b82f6; color: #dbeafe; animation: pulse 2s infinite; }
+        .badge-success { background: #10b981; color: #d1fae5; }
+        .badge-error { background: #ef4444; color: #fee2e2; }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        
+        .spinner {
+            border: 3px solid #2d3748;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+            margin-right: 10px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .timestamp {
+            color: #64748b;
+            font-size: 10px;
+        }
+        
+        pre {
+            background: #0f172a;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 11px;
+            color: #cbd5e1;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>⚓ Maritime MCP Dashboard</h1>
+        <div class="subtitle">Autonomous Navigation System - Jetson Orin Nano + Ollama + FunctionGemma</div>
+    </div>
+    
+    <div class="container">
+        <!-- Left Panel: Controls -->
+        <div class="panel">
+            <h2>🎮 Mission Control</h2>
+            
+            <div class="controls">
+                <div class="vessel-status">
+                    <h3 style="color: #10b981; margin-bottom: 10px;">Vessel Status</h3>
+                    <div class="status-item">
+                        <span class="status-label">Position:</span>
+                        <span class="status-value" id="vessel-position">--</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">Heading:</span>
+                        <span class="status-value" id="vessel-heading">--°</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">Speed:</span>
+                        <span class="status-value" id="vessel-speed">-- kts</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-label">Status:</span>
+                        <span id="mission-status" class="status-badge badge-idle">IDLE</span>
+                    </div>
+                </div>
+                
+                <h3 style="color: #60a5fa; margin-top: 15px;">Quick Commands</h3>
+                <div class="quick-buttons">
+                    <button class="btn btn-primary" onclick="quickCommand('position')">📍 Position</button>
+                    <button class="btn btn-success" onclick="quickCommand('scan')">🔍 Scan</button>
+                    <button class="btn btn-warning" onclick="quickCommand('colregs')">⚓ COLREGS</button>
+                    <button class="btn btn-secondary" onclick="quickCommand('status')">⚙️ Status</button>
+                </div>
+                
+                <h3 style="color: #60a5fa; margin-top: 15px;">Custom Command</h3>
+                <input type="text" id="custom-prompt" class="custom-input" 
+                       placeholder="Enter navigation command...">
+                <button class="btn btn-primary" style="width: 100%;" onclick="runCustomMission()">
+                    🚀 Execute Mission
+                </button>
+                
+                <h3 style="color: #60a5fa; margin-top: 15px;">Preset Missions</h3>
+                <button class="btn btn-secondary" style="width: 100%; margin-bottom: 8px;" 
+                        onclick="runMission('Scan environment and report any vessels detected')">
+                    🌊 Full Environment Scan
+                </button>
+                <button class="btn btn-secondary" style="width: 100%; margin-bottom: 8px;" 
+                        onclick="runMission('Check our position and analyze if we need to take any COLREGS actions')">
+                    🧭 Position + COLREGS Check
+                </button>
+                <button class="btn btn-secondary" style="width: 100%;" 
+                        onclick="runMission('Turn to heading 180 and set speed to 8 knots')">
+                    ↩️ Turn South @ 8 kts
+                </button>
+            </div>
+        </div>
+        
+        <!-- Middle Panel: Activity Feed -->
+        <div class="panel">
+            <h2>📋 Agent Activity Feed</h2>
+            <div id="activity-feed" class="activity-feed">
+                <div class="activity-item">
+                    <div class="activity-time">System Ready</div>
+                    <div class="activity-content">
+                        Maritime MCP Dashboard initialized. Ready to receive commands.
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Right Panel: Visualizations -->
+        <div class="panel">
+            <h2>📊 Visualizations & Data</h2>
+            
+            <div class="viz-container">
+                <div class="metrics">
+                    <div class="metric-box">
+                        <div class="metric-label">Iterations</div>
+                        <div class="metric-value" id="iteration-count">0</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">Tool Calls</div>
+                        <div class="metric-value" id="tool-count">0</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">YOLO Triggered</div>
+                        <div class="metric-value" id="yolo-count">0</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">Vessels</div>
+                        <div class="metric-value" id="vessel-count">0</div>
+                    </div>
+                </div>
+                
+                <div class="image-display" id="segmentation-display">
+                    <h3>🌊 Water Segmentation</h3>
+                    <div class="no-image">No segmentation data yet</div>
+                </div>
+                
+                <div class="image-display" id="yolo-display">
+                    <h3>🎯 YOLO Vessel Detection</h3>
+                    <div class="no-image">No YOLO detection yet</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const socket = io();
+        let iterationCount = 0;
+        let toolCount = 0;
+        let yoloCount = 0;
+        let vesselCount = 0;
+        
+        socket.on('connect', () => {
+            console.log('Connected to Maritime MCP Server');
+            addActivity('System', 'Connected to server', '#10b981');
+            updateVesselStatus();
+        });
+        
+        socket.on('mission_start', (data) => {
+            document.getElementById('mission-status').className = 'status-badge badge-running';
+            document.getElementById('mission-status').textContent = 'RUNNING';
+            addActivity('Mission', `Started: "${data.prompt}"`, '#3b82f6');
+            iterationCount = 0;
+            toolCount = 0;
+        });
+        
+        socket.on('iteration_start', (data) => {
+            iterationCount = data.iteration;
+            document.getElementById('iteration-count').textContent = iterationCount;
+            addActivity('Iteration', `Iteration ${data.iteration} started`, '#1e40af', 'iteration');
+        });
+        
+        socket.on('tool_call', (data) => {
+            toolCount++;
+            document.getElementById('tool-count').textContent = toolCount;
+            
+            const args = Object.keys(data.arguments).length > 0 
+                ? JSON.stringify(data.arguments, null, 2)
+                : '{}';
+            
+            addActivity(
+                'Tool Call',
+                `<strong>${data.tool}()</strong><div class="tool-call">${args}</div>`,
+                '#7c3aed',
+                'tool'
+            );
+        });
+        
+        socket.on('tool_result', (data) => {
+            const preview = JSON.stringify(data.result, null, 2).substring(0, 500);
+            const resultHtml = preview.length < JSON.stringify(data.result).length 
+                ? preview + '...' 
+                : preview;
+            
+            addActivity(
+                'Tool Result',
+                `<strong>${data.tool}</strong> (${data.elapsed_sec}s)<div class="tool-result">${resultHtml}</div>`,
+                '#059669',
+                'result'
+            );
+            
+            // Update vessel status if position was queried
+            if (data.tool === 'get_vessel_position') {
+                updateVesselDisplay(data.result);
+            }
+        });
+        
+        socket.on('agent_response', (data) => {
+            addActivity(
+                'Agent Response',
+                `<strong>Navigator:</strong><br>${data.response}`,
+                '#0891b2',
+                'response'
+            );
+        });
+        
+        socket.on('mission_complete', (data) => {
+            document.getElementById('mission-status').className = 'status-badge badge-success';
+            document.getElementById('mission-status').textContent = 'COMPLETE';
+            addActivity('Mission', `Complete (${data.iterations} iterations)`, '#10b981');
+            updateVesselStatus();
+        });
+        
+        socket.on('mission_error', (data) => {
+            document.getElementById('mission-status').className = 'status-badge badge-error';
+            document.getElementById('mission-status').textContent = 'ERROR';
+            addActivity('Error', `<pre>${data.error}</pre>`, '#ef4444', 'error');
+        });
+        
+        socket.on('image_update', (data) => {
+            if (data.type === 'segmentation') {
+                const display = document.getElementById('segmentation-display');
+                display.innerHTML = `
+                    <h3>🌊 Water Segmentation</h3>
+                    <img src="data:image/jpeg;base64,${data.data}" alt="Segmentation">
+                    <div class="timestamp">${new Date().toLocaleTimeString()}</div>
+                `;
+            } else if (data.type === 'yolo') {
+                yoloCount++;
+                document.getElementById('yolo-count').textContent = yoloCount;
+                
+                const display = document.getElementById('yolo-display');
+                display.innerHTML = `
+                    <h3>🎯 YOLO Vessel Detection</h3>
+                    <img src="data:image/jpeg;base64,${data.data}" alt="YOLO Detection">
+                    <div class="timestamp">${new Date().toLocaleTimeString()}</div>
+                `;
+            }
+        });
+        
+        function addActivity(type, content, color, cssClass = '') {
+            const feed = document.getElementById('activity-feed');
+            const item = document.createElement('div');
+            item.className = 'activity-item';
+            item.style.borderLeftColor = color;
+            
+            const typeClass = cssClass ? `type-${cssClass}` : '';
+            item.innerHTML = `
+                <div class="activity-time">${new Date().toLocaleTimeString()}</div>
+                <div class="activity-type ${typeClass}">${type}</div>
+                <div class="activity-content">${content}</div>
+            `;
+            
+            feed.insertBefore(item, feed.firstChild);
+            
+            // Keep only last 50 items
+            while (feed.children.length > 50) {
+                feed.removeChild(feed.lastChild);
+            }
+        }
+        
+        function updateVesselDisplay(data) {
+            document.getElementById('vessel-position').textContent = 
+                `${data.latitude.toFixed(4)}, ${data.longitude.toFixed(4)}`;
+            document.getElementById('vessel-heading').textContent = `${data.heading.toFixed(1)}°`;
+            document.getElementById('vessel-speed').textContent = `${data.speed.toFixed(1)} kts`;
+        }
+        
+        function updateVesselStatus() {
+            fetch('/api/vessel')
+                .then(r => r.json())
+                .then(data => updateVesselDisplay(data))
+                .catch(e => console.error('Failed to update vessel status:', e));
+        }
+        
+        function quickCommand(cmd) {
+            socket.emit('quick_command', { command: cmd });
+        }
+        
+        function runMission(prompt) {
+            socket.emit('run_mission', { prompt: prompt });
+        }
+        
+        function runCustomMission() {
+            const input = document.getElementById('custom-prompt');
+            const prompt = input.value.trim();
+            if (prompt) {
+                runMission(prompt);
+                input.value = '';
+            }
+        }
+        
+        // Allow Enter key to submit custom command
+        document.getElementById('custom-prompt').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                runCustomMission();
+            }
+        });
+        
+        // Update vessel status every 30 seconds
+        setInterval(updateVesselStatus, 30000);
+        
+        // Initial vessel status
+        updateVesselStatus();
+    </script>
+</body>
+</html>
