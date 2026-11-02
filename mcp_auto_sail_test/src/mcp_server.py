@@ -12,6 +12,7 @@ import math
 from datetime import datetime
 from typing import Optional
 from mcp.server.fastmcp import FastMCP
+from rfdetr_detection import detect_vessels_rfdetr as _detect_vessels_rfdetr
 
 # Import vision module for segmentation
 from vision import (
@@ -337,7 +338,24 @@ def detect_vessels(image_path: str = "", confidence: float = 0.5) -> dict:
     else:
         return _detect_vessels_from_capture()
 
+@mcp.tool()
+def detect_vessels_rfdetr(image_path: str = "", confidence: float = 0.5) -> dict:
+    """
+    Run RF-DETR vessel detection.
+    Uses the most recently captured image if no path is provided.
+    """
+    if not image_path:
+        from vision import _current_capture
 
+        if _current_capture is None:
+            return {
+                "status": "error",
+                "error": "No image captured. Run capture_environment first."
+            }
+
+        image_path = _current_capture["source_path"]
+
+    return _detect_vessels_rfdetr(image_path, confidence)
 @mcp.tool()
 def get_colregs_recommendation(vessel_type: str, bearing: float) -> dict:
     """
