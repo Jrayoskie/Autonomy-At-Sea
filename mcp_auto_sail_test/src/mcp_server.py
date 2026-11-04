@@ -438,7 +438,18 @@ def analyze_environment(trigger_yolo: bool = False) -> dict:
     obstacles = analyze_for_obstacles(distances)
     results["stages"]["edge_detection"] = obstacles
     
-    # Stage 4: YOLO (conditional)
+   
+    # Stage 4: RF-DETR Vessel Detection
+    rfdetr_result = detect_vessels_rfdetr()
+    
+    results["stages"]["rfdetr"] = {
+        "status": rfdetr_result.get("status"),
+        "detection_count": rfdetr_result.get("detection_count"),
+        "detections": rfdetr_result.get("detections"),
+        "error": rfdetr_result.get("error")
+    }
+
+    # Stage 5: YOLO (conditional)
     should_run_yolo = trigger_yolo or obstacles.get("trigger_yolo", False)
     
     if should_run_yolo:
