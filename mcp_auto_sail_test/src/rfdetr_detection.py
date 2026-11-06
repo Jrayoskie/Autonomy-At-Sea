@@ -23,6 +23,7 @@ def detect_vessels_rfdetr(image_path: str, confidence: float = 0.5) -> dict:
                 model_size="nano",
                 confidence=confidence,
                 device="cpu",
+                use_colregs_classes=False,
             )
 
         detections = _detector.detect(image_path, confidence=confidence)
