@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Optional
 from mcp.server.fastmcp import FastMCP
 from rfdetr_detection import detect_vessels_rfdetr as _detect_vessels_rfdetr
+from llm_maritime_detection import detect_llm_maritime as _detect_llm_maritime
 
 # Import vision module for segmentation
 from vision import (
@@ -313,7 +314,7 @@ def list_available_images() -> dict:
 
 
 # ===============================================================================
-# Perception Tools - YOLO Vessel Detection (Real Model)
+# Perception Tools - Vessel Detection (YOLO, RF-DETR, LLM Maritime)
 # ===============================================================================
 
 @mcp.tool()
@@ -356,6 +357,26 @@ def detect_vessels_rfdetr(image_path: str = "", confidence: float = 0.5) -> dict
         image_path = _current_capture["source_path"]
 
     return _detect_vessels_rfdetr(image_path, confidence)
+
+@mcp.tool()
+def detect_llm_maritime(image_path: str = "", confidence: float = 0.25) -> dict:
+    """
+    Run LLM Maritime vessel detection.
+    Uses the most recently captured image if no path is provided.
+    """
+    if not image_path:
+        from vision import _current_capture
+
+        if _current_capture is None:
+            return {
+                "status": "error",
+                "error": "No image captured. Run capture_environment first."
+            }
+
+        image_path = _current_capture["source_path"]
+
+    return _detect_llm_maritime(image_path, confidence)
+
 @mcp.tool()
 def get_colregs_recommendation(vessel_type: str, bearing: float) -> dict:
     """
@@ -449,7 +470,18 @@ def analyze_environment(trigger_yolo: bool = False) -> dict:
         "error": rfdetr_result.get("error")
     }
 
-    # Stage 5: YOLO (conditional)
+    # Stage 5: LLM Maritime Vessel Detection
+    llm_result = detect_llm_maritime()
+
+    results["stages"]["llm_maritime"] = {
+        "status": llm_result.get("status"),
+        "frame_count": llm_result.get("frame_count"),
+        "detection_count": llm_result.get("detection_count"),
+        "frames": llm_result.get("frames"),
+        "error": llm_result.get("error")
+    }
+
+    # Stage 6: YOLO (conditional)
     should_run_yolo = trigger_yolo or obstacles.get("trigger_yolo", False)
     
     if should_run_yolo:
