@@ -590,7 +590,7 @@ def check_colregs_situation() -> dict:
     status = get_current_capture_status()
     
     # Check if we have YOLO results
-    if status.get("status") != "captured":
+    if status.get("status") not in ("ready", "segmented"):
         return {
             "status": "no_capture",
             "recommendation": "Run analyze_environment() to detect vessels",
