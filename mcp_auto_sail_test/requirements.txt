@@ -9,9 +9,19 @@ requests>=2.28.0
 # Async support
 anyio>=4.0.0
 
-# Optional: For future NetworkX integration
-# networkx>=3.0
+# Computer vision / perception
+# Used by vision.py (U-Net), yolo_detection.py, rfdetr_detection.py,
+# and llm_maritime_detection.py (runs LLM-Maritime-Autonomy's predict.py
+# with this same Python, so its dependencies must be installed here too).
+# Versions match spatialawareness4sailing/requirements.txt and rf-detr/pyproject.toml.
 
-# Optional: For future computer vision integration
-# opencv-python>=4.8.0
-# numpy>=1.24.0
+numpy==2.0.2 # Array math under every image and model
+opencv-python==4.11.0.86 # reading images and video (cv2) used by predict.py and the vision code
+pillow==11.1.0 # opening images in python
+pillow-heif>=0.16.0 # lets pillow open iphone .heic photos; vision.py imports it
+torch==2.6.0 # deep learning engine that all three models run on
+torchvision==0.21.0 # image utilities for torch
+segmentation-models-pytorch>=0.3.3 # defines the U-net architecture the .pth weights load into
+ultralytics>=8.0.0 # YOLOv8, used by yolo_detection.py and predict.py
+lapx>=0.5.5 # matches detections across frames for tracking
+rfdetr>=1.4.0 # Sav's RF-DETR detector
