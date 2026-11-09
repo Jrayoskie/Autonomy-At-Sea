@@ -33,6 +33,7 @@ socketio = SocketIO(app, cors_allowed_origins="*")
 # Configuration
 OLLAMA_URL = "http://localhost:11434"
 MODEL_NAME = "qwen2.5:3b"
+PORT = int(os.environ.get("PORT", 5000))
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
 
 # Import MCP server functions
@@ -90,7 +91,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "capture_environment",
-            "description": "Capture camera image and run full autonomous analysis: segmentation → edge detection → YOLO (if needed) → COLREGS. This is the primary perception tool.",
+            "description": "Capture an image of the environment for analysis. Must be called before segment_navigable_water.",
             "parameters": {"type": "object", "properties": {}, "required": []}
         }
     },
@@ -98,7 +99,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "segment_navigable_water",
-            "description": "Analyze water segmentation from the most recently captured image. Call capture_environment first.",
+            "description": "Run water segmentation on captured image to identify navigable areas and distances to obstacles. Call capture_environment first.",
             "parameters": {"type": "object", "properties": {}, "required": []}
         }
     },
@@ -106,8 +107,67 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "detect_vessels",
-            "description": "Run YOLO to detect vessels near OUR position. Call this when asked about nearby vessels or vessels in vicinity.",
+            "description": "Get all vessels detected by the vision system (YOLO). Returns list of vessels with bearing, distance, type, and crossing situation.",
             "parameters": {"type": "object", "properties": {}, "required": []}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_vessels_rfdetr",
+            "description": "Run RF-DETR object detection on the captured image.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {
+                        "type": "string",
+                        "description": "Image path. Leave empty to use the last captured image."
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "description": "Detection confidence threshold, default 0.5"
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_llm_maritime",
+            "description": "Run LLM Maritime vessel detection and tracking.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {
+                        "type": "string",
+                        "description": "Image path. Leave empty to use the last captured image."
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "description": "Detection confidence threshold, default 0.25"
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_environment",
+            "description": "Run the combined perception pipeline including Spatial Awareness, RF-DETR, LLM Maritime, and conditional YOLO detection.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "trigger_yolo": {
+                        "type": "boolean",
+                        "description": "Force YOLO detection, default false"
+                    }
+                },
+                "required": []
+            }
         }
     },
     {
@@ -148,6 +208,17 @@ def execute_tool(name: str, arguments: dict) -> dict:
             image_path = arguments.get("image_path", "")
             confidence = arguments.get("confidence", 0.5)
             return server.detect_vessels(image_path, confidence)
+        elif name == "detect_vessels_rfdetr":
+            image_path = arguments.get("image_path", "")
+            confidence = arguments.get("confidence", 0.5)
+            return server.detect_vessels_rfdetr(image_path, confidence)
+        elif name == "detect_llm_maritime":
+            image_path = arguments.get("image_path", "")
+            confidence = arguments.get("confidence", 0.25)
+            return server.detect_llm_maritime(image_path, confidence)
+        elif name == "analyze_environment":
+            trigger_yolo = arguments.get("trigger_yolo", False)
+            return server.analyze_environment(trigger_yolo)
         elif name == "check_colregs_situation":
             return server.check_colregs_situation()
         elif name == "get_system_status":
@@ -179,13 +250,78 @@ def call_llm(messages: list, use_tools: bool = True) -> dict:
     return response.json()
 
 
-def get_latest_image_path(pattern: str = "seg_overlay") -> Optional[str]:
-    """Get the most recent image matching pattern."""
+def get_latest_image_path(pattern: str) -> Optional[str]:
+    """Get the most recent .jpg in output/ whose name matches the glob pattern."""
     if not OUTPUT_DIR.exists():
         return None
-    
-    images = sorted(OUTPUT_DIR.glob(f"{pattern}*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+    images = sorted(OUTPUT_DIR.glob(f"{pattern}.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
     return str(images[0]) if images else None
+
+
+def get_latest_segmentation_image() -> Optional[str]:
+    """vision.py saves overlays as <image>_<timestamp>_overlay.jpg."""
+    return get_latest_image_path("*_overlay")
+
+
+def get_latest_yolo_image() -> Optional[str]:
+    """yolo_detection.py saves annotated images as <image>_<timestamp>.jpg (no suffix),
+    so take the newest .jpg that is not a segmentation overlay."""
+    if not OUTPUT_DIR.exists():
+        return None
+    images = [p for p in OUTPUT_DIR.glob("*.jpg") if not p.stem.endswith("_overlay")]
+    images.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return str(images[0]) if images else None
+
+
+def emit_image(image_type: str, image_path: Optional[str]) -> None:
+    """Send an image to the dashboard's segmentation or YOLO panel."""
+    if not image_path:
+        return
+    img_data = image_to_base64(image_path)
+    if img_data:
+        socketio.emit('image_update', {'type': image_type, 'data': img_data, 'path': image_path})
+
+
+def summarize_perception(result: dict) -> dict:
+    """Condense an analyze_environment() result into what the Perception Results panel shows.
+
+    The raw result is several thousand characters of JSON, and the activity feed only
+    shows the first 500, so the panel gets this short summary instead."""
+    stages = result.get("stages", {})
+
+    def top(detections, label) -> list:
+        """The 5 most confident detections, as {label, confidence}."""
+        detections = sorted(detections or [], key=lambda d: d.get("confidence") or 0, reverse=True)
+        return [{"label": label(d), "confidence": round(float(d.get("confidence") or 0), 2)}
+                for d in detections[:5]]
+
+    seg = stages.get("segmentation", {})
+    rfdetr = stages.get("rfdetr", {})
+    llm = stages.get("llm_maritime", {})
+    llm_detections = [d for frame in (llm.get("frames") or []) for d in frame.get("detections", [])]
+    yolo = stages.get("yolo")
+
+    def llm_label(d: dict) -> str:
+        status = (d.get("colregs_status") or {}).get("category")
+        return f"{d.get('class_name', 'unknown')} ({status})" if status else d.get("class_name", "unknown")
+
+    return {
+        "navigability": result.get("navigability"),
+        "min_distance_ft": (seg.get("summary") or {}).get("min_distance_ft"),
+        "detectors": [
+            {"name": "RF-DETR", "status": rfdetr.get("status"), "count": rfdetr.get("detection_count"),
+             "detections": top(rfdetr.get("detections"), lambda d: d.get("class_name", "unknown")),
+             "error": rfdetr.get("error")},
+            {"name": "LLM-Maritime", "status": llm.get("status"), "count": llm.get("detection_count"),
+             "detections": top(llm_detections, llm_label), "error": llm.get("error")},
+            {"name": "YOLO", "status": yolo.get("status") if yolo else "skipped",
+             "count": yolo.get("detection_count") if yolo else None,
+             "detections": top(yolo.get("detections") if yolo else [], lambda d: d.get("vessel_type", "unknown")),
+             "error": yolo.get("error") if yolo else None,
+             "note": None if yolo else result.get("yolo_reason")},
+        ],
+    }
 
 
 def image_to_base64(image_path: str) -> Optional[str]:
@@ -241,10 +377,11 @@ def handle_mission(data):
 MANDATORY TOOL USAGE - You MUST call tools. NEVER ask questions:
 
 1. "position/heading/speed" → CALL get_vessel_position() immediately
-2. "analyze/scan/capture environment" → CALL capture_environment() immediately  
-3. "change course/heading" → CALL set_heading() immediately
-4. "change speed" → CALL set_speed() immediately
-5. "COLREGS/collision/vessels" → CALL check_colregs_situation() immediately
+2. "nearby vessels" → CALL analyze_environment() with trigger_yolo=True to run all perception models
+3. "navigable water/analyze/scan environment" → CALL analyze_environment() with trigger_yolo=False for conditional YOLO detection
+4. "change course/heading" → CALL set_heading() immediately
+5. "change speed" → CALL set_speed() immediately
+6. "COLREGS/collision" → CALL analyze_environment() with trigger_yolo=True first, then check_colregs_situation()
 
 The capture_environment() tool is FULLY AUTONOMOUS - it runs the complete pipeline automatically.
 
@@ -315,30 +452,20 @@ Report only what the tools returned. Never invent readings."""
                     'elapsed_sec': round(elapsed, 2)
                 })
                 
-                # Check for images to display
-                if tool_name == "capture_environment" and tool_result.get("status") == "success":
-                    # Get the latest segmentation overlay
-                    seg_overlay = get_latest_image_path("seg_overlay")
-                    if seg_overlay:
-                        img_data = image_to_base64(seg_overlay)
-                        if img_data:
-                            socketio.emit('image_update', {
-                                'type': 'segmentation',
-                                'data': img_data,
-                                'path': seg_overlay
-                            })
-                    
-                    # Check for YOLO annotated image
-                    if tool_result.get("stages", {}).get("3_yolo", {}).get("triggered"):
-                        yolo_image = get_latest_image_path("yolo")
-                        if yolo_image:
-                            img_data = image_to_base64(yolo_image)
-                            if img_data:
-                                socketio.emit('image_update', {
-                                    'type': 'yolo',
-                                    'data': img_data,
-                                    'path': yolo_image
-                                })
+                # Show images and results from the perception pipelines.
+                # Both tools return a "stages" dict when they run (neither sets a
+                # top-level "status" on success, so don't check for one).
+                if tool_name in ("capture_environment", "analyze_environment") and "stages" in tool_result:
+                    emit_image('segmentation', get_latest_segmentation_image())
+
+                    stages = tool_result["stages"]
+                    yolo_ran = (tool_result.get("yolo_triggered")                      # analyze_environment
+                                or stages.get("3_yolo", {}).get("triggered"))          # capture_environment
+                    if yolo_ran:
+                        emit_image('yolo', get_latest_yolo_image())
+
+                    if tool_name == "analyze_environment":
+                        socketio.emit('perception_summary', summarize_perception(tool_result))
                 
                 # Add result to messages
                 messages.append({
@@ -362,7 +489,7 @@ def handle_quick_command(data):
     prompts = {
         'position': 'Report our current position and heading.',
         'scan': 'Capture and analyze the environment. Run full autonomous analysis.',
-        'colregs': 'Check if we need to take any COLREGS actions.',
+        'colregs': 'Scan for nearby vessels and check if we need to take any COLREGS actions.',
         'status': 'Get system status.'
     }
     
@@ -374,9 +501,9 @@ if __name__ == '__main__':
     print("=" * 70)
     print("MARITIME MCP WEB DASHBOARD")
     print("=" * 70)
-    print(f"\n🌐 Dashboard: http://localhost:5000")
+    print(f"\n🌐 Dashboard: http://localhost:{PORT}")
     print(f"📊 Real-time monitoring and control")
     print(f"🤖 LLM: {MODEL_NAME}")
     print(f"\nStarting server...\n")
     
-    socketio.run(app, host='0.0.0.0', port=5000, debug=False)
+    socketio.run(app, host='0.0.0.0', port=PORT, debug=False)
