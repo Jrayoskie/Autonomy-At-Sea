@@ -11,6 +11,7 @@ __pycache__
 
 # Checkpoint Files
 *.pth
+!SMP_UNET_resnet34_8bib_epoch_42.pth
 
 # Testing folder for API
 # api/images
