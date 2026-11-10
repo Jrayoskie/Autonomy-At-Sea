@@ -77,6 +77,31 @@ npx -y @modelcontextprotocol/inspector `
 
 Inspector starts the server as a child process. Select a tool in its UI and provide image paths as absolute paths. For Ollama-backed chat, start Ollama separately and use `python src/demo_client.py` or `python src/test_client.py` from `mcp_auto_sail_test`; those clients are not the MCP Inspector transport.
 
+## Docker
+
+The root Dockerfile builds a CPU-oriented development image and starts the MCP server over stdio. It uses the same component requirements as the shared `.venv` setup above.
+
+```bash
+docker build -t autonomy-at-sea:dev .
+docker run --rm -i autonomy-at-sea:dev
+```
+
+To connect MCP Inspector, let it launch the container:
+
+```bash
+npx -y @modelcontextprotocol/inspector docker run -i --rm autonomy-at-sea:dev
+```
+
+The `.dockerignore` excludes model checkpoints and generated artifacts. Detection and segmentation tools that require local weights need those checkpoints mounted at the paths expected by their component. For example, mount the tracked U-Net checkpoint with:
+
+```bash
+docker run --rm -i \
+  -v "$PWD/spatialawareness4sailing/SMP_UNET_resnet34_8bib_epoch_42.pth:/app/spatialawareness4sailing/SMP_UNET_resnet34_8bib_epoch_42.pth:ro" \
+  autonomy-at-sea:dev
+```
+
+This image does not include CUDA or JetPack. NVIDIA GPU and Jetson deployment require a base image and PyTorch build compatible with the target host.
+
 ## Models and Data
 
 Model weights and datasets may be local artifacts and are not guaranteed to be present in a fresh checkout. Check each component's README for its expected paths.

@@ -9,6 +9,7 @@ Uses FastMCP to expose functions that an LLM can call.
 import asyncio
 import random
 import math
+import sys
 from datetime import datetime
 from typing import Optional
 from mcp.server.fastmcp import FastMCP
@@ -737,7 +738,7 @@ def log_event(event_type: str, message: str) -> dict:
         "message": message
     }
     
-    print(f"[LOG] {log_entry}")
+    print(f"[LOG] {log_entry}", file=sys.stderr)
     return {"status": "logged", "entry": log_entry}
 
 
@@ -775,12 +776,12 @@ def preload_models() -> dict:
 # ===============================================================================
 
 if __name__ == "__main__":
-    print("Starting Maritime MCP Server...")
-    print("=" * 60)
-    print("Tools available:")
+    print("Starting Maritime MCP Server...", file=sys.stderr)
+    print("=" * 60, file=sys.stderr)
+    print("Tools available:", file=sys.stderr)
     for tool in mcp._tool_manager._tools.values():
         desc = tool.description.split('\n')[0][:55]
-        print(f"  - {tool.name}: {desc}...")
-    print("=" * 60)
-    print("\nServer running on stdio transport")
+        print(f"  - {tool.name}: {desc}...", file=sys.stderr)
+    print("=" * 60, file=sys.stderr)
+    print("\nServer running on stdio transport", file=sys.stderr)
     mcp.run()
