@@ -18,16 +18,26 @@ This project trains a **5-class marine vessel detector** on a merged dataset of 
 
 ## Installation & Environment
 
-This project utilizes specific math backends (`lapx` for linear assignment) and is optimized for the **NVIDIA RTX 50-Series (CUDA 12.8)** architecture. 
+The project supports macOS, Windows, and Linux. CPU inference works on all three platforms. NVIDIA GPU acceleration depends on installing a PyTorch build compatible with the operating system, GPU, and CUDA version.
 
 ```bash
-# 1. Create and activate a clean virtual environment
+# Create a virtual environment
 python -m venv .venv
-.\.venv\Scripts\activate
 
-# 2. Install dependencies with PyTorch Nightly for CUDA 12.8
-pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/nightly/cu128
+# Activate it on macOS/Linux
+source .venv/bin/activate
 
+# Or activate it on Windows PowerShell
+# .venv\Scripts\Activate.ps1
+
+# Install the project and its dependencies
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+For NVIDIA GPU acceleration, install the matching PyTorch build for your OS and CUDA version using the [PyTorch installation selector](https://pytorch.org/get-started/locally/), then install the project requirements above. The default requirements do not pin a CUDA or nightly build.
+
+```bash
 python -m perception.dataset.merge_seaships
 python -m perception.dataset.merge_sailboat_detector
 python -m perception.dataset.merge_lars
@@ -55,4 +65,5 @@ test_videos/        # Raw 4K/1080p target videos
 autonomy_results/   # Output HUD videos, JSON telemetry, TXT reports
 inference_realtime.py   # Continuous tracking / discrete polling pipeline
 inference_telemetry.py  # Sparse interval tracking pipeline
-requirements.txt    # RTX 5070 / CUDA 12.8 specifications
+requirements.txt    # Cross-platform project dependencies
+```

@@ -13,3 +13,10 @@ dependencies = [
     "python-dotenv>=1.1.1",
     "ultralytics>=8.3.228",
 ]
+
+[project.optional-dependencies]
+tracking = ["lapx>=0.5.5"]
+evaluation = ["seaborn>=0.13.2"]
+
+[tool.setuptools.packages.find]
+include = ["perception*"]
