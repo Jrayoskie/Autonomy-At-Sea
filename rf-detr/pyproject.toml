@@ -8,24 +8,26 @@ requires-python = ">=3.10"
 dependencies = [
     # Core RF-DETR
     "rfdetr>=1.4.0",
-    "torch>=2.0.0",
-    "torchvision>=0.15.0",
+    "torch==2.6.0",
+    "torchvision==0.21.0",
     
     # Image processing and visualization
-    "opencv-python>=4.8.0",
-    "pillow>=10.0.0",
-    "numpy>=1.24.0",
+    "opencv-python==4.12.0.88",
+    "pillow>=11.3.0,<13",
+    "numpy==2.0.2",
     "supervision>=0.20.0",       # Roboflow's annotation/visualization library
     
     # Data validation
-    "pydantic>=2.0.0",
-    
-    # LLM annotation (optional, for auto-labeling)
-    "google-genai>=1.38.0",
-    "python-dotenv>=1.0.0",
+    "pydantic>=2.11.9",
 ]
 
 [project.optional-dependencies]
+# VLM-assisted annotation
+annotation = [
+    "google-genai>=1.38.0",
+    "python-dotenv>=1.1.1",
+]
+
 # For training
 training = [
     "pycocotools>=2.0.6",        # COCO evaluation tools
@@ -48,7 +50,7 @@ jetson = [
 
 # For MCP server integration
 mcp = [
-    "fastmcp>=2.0.0",
+    "mcp>=1.0.0,<2",
 ]
 
 # Development
@@ -66,7 +68,7 @@ all = [
     "wandb>=0.15.0",
     "onnx>=1.14.0",
     "onnxsim>=0.4.0",
-    "fastmcp>=2.0.0",
+    "mcp>=1.0.0,<2",
     "pytest>=7.0.0",
     "ruff>=0.1.0",
 ]

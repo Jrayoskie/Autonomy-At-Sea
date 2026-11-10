@@ -82,13 +82,30 @@ uv sync --extra all
 uv run python -m detection.detector image.jpg
 ```
 
-### Alternative: pip Installation
+### Install into the Shared Workspace Environment
+
+```bash
+# Run from the Autonomy-At-Sea repository root after activating its .venv
+source .venv/bin/activate
+python -m pip install -e ./rf-detr
+
+# Optional: add RF-DETR training, export, and VLM annotation tools
+python -m pip install -e "./rf-detr[training,export,annotation]"
+```
+
+On Windows PowerShell, activate the shared environment with:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### Standalone UV Environment
+
+Use this only when developing RF-DETR independently of the workspace environment.
 
 ```bash
 cd ~/projects/rf-detr
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[all]"
+uv sync
 ```
 
 ### Basic Detection
