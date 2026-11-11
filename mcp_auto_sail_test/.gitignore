@@ -5,12 +5,15 @@
 # =============================================================================
 # Models (large binary files)
 # =============================================================================
-models/
+models/*
 *.pt
 *.pth
 *.onnx
 *.tflite
 *.engine
+# Exception: the trained YOLO model used by the MCP tool detect_vessels (~5.5 MB).
+# "models/*" (not "models/") so git still looks inside the folder for this exception.
+!models/best.pt
 
 # =============================================================================
 # Output files (generated visualizations and data)
