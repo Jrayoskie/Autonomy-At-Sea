@@ -225,7 +225,23 @@ def detect_vessels_from_capture() -> Dict[str, Any]:
     if not image_path:
         return {"status": "error", "error": "No source path in current capture"}
     
-    return detect_vessels(image_path, save_annotated=True)
+    
+    #Reusing YOLO detections if this capture has already been analyzed
+    cached_result = _current_capture.get("_yolo_result")
+    if cached_result is not None:
+        print("[YOLO] Reusing detections from current capture")
+        return cached_result
+    
+    #Running YOLO if no cached result exists 
+    result = detect_vessels(image_path, save_annotated=True)
+
+    #Cached successful detections for this capture only
+    if result.get("status") == "success":
+        _current_capture["_yolo_result"] = result 
+    
+    return result 
+
+    #return detect_vessels(image_path, save_annotated=True)
 
 
 def _generate_colregs_summary(detections: List[Dict]) -> Dict[str, Any]:

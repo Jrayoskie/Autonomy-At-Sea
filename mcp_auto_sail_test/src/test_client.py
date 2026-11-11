@@ -356,8 +356,30 @@ Report only what the tools returned. Never invent readings."""
             # Execute the tool
             tool_result = execute_tool(tool_name, tool_args)
             
+            #complete the colregs analysis after the combined perception pipeline
+            #skip this if Ollama already requested the COLREGS tool 
+            if (
+                "colregs" in user_message.lower()
+                and tool_name == "analyze_environment"
+                and tool_result.get("status") == "success"
+                and not any (
+                    call.get("function", {}).get("name") == "check_colregs_situation"
+                    for call in tool_calls
+                )
+            ):
+                if verbose:
+                    print(" Follow-up tool call: check_colregs_situation({})")
+                colregs_result = execute_tool("check_colregs_situation", {})
+            #Give Ollama both results before it generates its answer
+                tool_result = {
+                    "environment_analysis": tool_result,
+                    "colregs_analysis": colregs_result
+                }
             if verbose:
-                print(f"  Result: {json.dumps(tool_result, indent=2)[:200]}...")
+                print(f" Result: {json.dumps(tool_result, indent=2)[:200]}...")
+
+            #if verbose:
+             #   print(f"  Result: {json.dumps(tool_result, indent=2)[:200]}...")
             
             # Add tool result to messages
             messages.append({
