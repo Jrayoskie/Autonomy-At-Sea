@@ -304,6 +304,27 @@ Report only what the tools returned. Never invent readings."""
             # Execute the tool
             start = time.time()
             tool_result = execute_tool(tool_name, tool_args)
+
+            # Complete COLREGS analysis after successful environment analysis.
+            # Avoid a duplicate if Qwen already requested the COLREGS tool.
+            if (
+                "colregs" in user_prompt.lower()
+                and tool_name == "analyze_environment"
+                and tool_result.get("status") == "success"
+                and not any(
+                    call.get("function", {}).get("name") == "check_colregs_situation"
+                    for call in tool_calls
+                )
+            ):
+                if show_thinking:
+                    cprint(Colors.YELLOW, "  -> Follow-up: check_colregs_situation({})")
+
+                colregs_result = execute_tool("check_colregs_situation", {})
+                tool_result = {
+                    "environment_analysis": tool_result,
+                    "colregs_analysis": colregs_result
+                }
+
             elapsed = time.time() - start
             
             if show_thinking:

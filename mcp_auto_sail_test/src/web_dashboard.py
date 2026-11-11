@@ -442,6 +442,25 @@ Report only what the tools returned. Never invent readings."""
                 import time
                 start_time = time.time()
                 tool_result = execute_tool(tool_name, tool_args)
+                llm_tool_result = tool_result
+
+                # Complete COLREGS analysis after successful environment analysis.
+                # Avoid a duplicate if Qwen already requested the COLREGS tool.
+                if (
+                    "colregs" in prompt.lower()
+                    and tool_name == "analyze_environment"
+                    and tool_result.get("status") == "success"
+                    and not any(
+                        call.get("function", {}).get("name") == "check_colregs_situation"
+                        for call in tool_calls
+                    )
+                ):
+                    colregs_result = execute_tool("check_colregs_situation", {})
+                    llm_tool_result = {
+                        "environment_analysis": tool_result,
+                        "colregs_analysis": colregs_result
+                    }
+
                 elapsed = time.time() - start_time
                 
                 # Emit tool result
@@ -470,7 +489,7 @@ Report only what the tools returned. Never invent readings."""
                 # Add result to messages
                 messages.append({
                     "role": "tool",
-                    "content": json.dumps(tool_result)
+                    "content": json.dumps(llm_tool_result)
                 })
         
     except Exception as e:
