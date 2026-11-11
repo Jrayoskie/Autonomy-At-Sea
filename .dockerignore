@@ -1,0 +1,19 @@
+# Version control and editor clutter
+.git
+**/.git
+.vscode
+**/.DS_Store
+
+# Local Python environments and caches (built for macOS, not the container's Linux)
+**/.venv
+**/venv
+**/.uv-cache
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+
+# Large test media and generated output (not needed to run)
+LLM-Maritime-Autonomy/test_videos
+**/runs
+mcp_auto_sail_test/output
+**/capture_log.json
