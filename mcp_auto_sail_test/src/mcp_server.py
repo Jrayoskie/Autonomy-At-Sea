@@ -6,6 +6,27 @@ Provides tool-calling capabilities for autonomous maritime research.
 Uses FastMCP to expose functions that an LLM can call.
 """
 
+import sys
+
+# When run as an MCP server over stdio, stdout is reserved for MCP's JSON messages.
+# Any print() there (ours, vision.py, yolo_detection.py, the U-Net code) corrupts
+# the stream, so send print() output to stderr instead. MCP writes through
+# sys.stdout.buffer, which stays the real stdout.
+class _PrintsToStderr:
+    def __init__(self, real_stdout):
+        self.buffer = real_stdout.buffer
+
+    def write(self, text):
+        return sys.stderr.write(text)
+
+    def flush(self):
+        sys.stderr.flush()
+
+
+if __name__ == "__main__":
+    sys.stdout = _PrintsToStderr(sys.stdout)
+
+
 import asyncio
 import random
 import math
