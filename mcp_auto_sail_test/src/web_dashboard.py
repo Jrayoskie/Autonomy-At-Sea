@@ -31,7 +31,7 @@ app.config['SECRET_KEY'] = 'maritime-mcp-secret'
 socketio = SocketIO(app, cors_allowed_origins="*")
 
 # Configuration
-OLLAMA_URL = "http://localhost:11434"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL_NAME = "qwen2.5:3b"
 PORT = int(os.environ.get("PORT", 5000))
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"

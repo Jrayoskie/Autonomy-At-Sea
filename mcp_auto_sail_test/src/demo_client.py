@@ -13,7 +13,7 @@ import sys
 import time
 
 # Configuration
-OLLAMA_URL = "http://localhost:11434"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL_NAME = "qwen2.5:3b"
 
 # ANSI colors for demo
