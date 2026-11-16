@@ -21,14 +21,21 @@ WORKDIR /app
 
 #install exact package versions first (separate layer, so code edits don't reinstall torch)
 COPY mcp_auto_sail_test/requirements-lock.txt /tmp/requirements-lock.txt
-RUN pip install --no-cache-dir -r /tmp/requirements-lock.txt
+RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r /tmp/requirements-lock.txt
 
 # RF-DETR downloads its pretrained weights on first use; fetch them now so the 
 # container also works without internet (e.g. on the boat)
 RUN python -c "from rfdetr import RFDETRNano; RFDETRNano()"
 
-# The project itself (.dockerignore keeps out venvs, caches, videos and outputs)
-COPY . .
+# Copy only runtime code and model assets from the sibling projects.
+COPY mcp_auto_sail_test/src/ /app/mcp_auto_sail_test/src/
+COPY mcp_auto_sail_test/templates/ /app/mcp_auto_sail_test/templates/
+COPY mcp_auto_sail_test/models/best.pt /app/mcp_auto_sail_test/models/best.pt
+COPY LLM-Maritime-Autonomy/perception/ /app/LLM-Maritime-Autonomy/perception/
+COPY LLM-Maritime-Autonomy/models/maritime_v1_30epoch.pt /app/LLM-Maritime-Autonomy/models/maritime_v1_30epoch.pt
+COPY rf-detr/detection/ /app/rf-detr/detection/
+COPY rf-detr/config/ /app/rf-detr/config/
+COPY spatialawareness4sailing/ /app/spatialawareness4sailing/
 
 WORKDIR /app/mcp_auto_sail_test
 EXPOSE 5000

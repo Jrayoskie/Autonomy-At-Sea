@@ -17,3 +17,21 @@ LLM-Maritime-Autonomy/test_videos
 **/runs
 mcp_auto_sail_test/output
 **/capture_log.json
+
+# Training, evaluation, and editor-only assets
+mcp_auto_sail_test/benchmarks
+mcp_auto_sail_test/docs
+mcp_auto_sail_test/setup
+mcp_auto_sail_test/test_editor_output.py
+mcp_auto_sail_test/web_unified_editor.py
+mcp_auto_sail_test/edit_*.sh
+LLM-Maritime-Autonomy/docs
+LLM-Maritime-Autonomy/perception/dataset
+LLM-Maritime-Autonomy/perception/evaluation
+LLM-Maritime-Autonomy/perception/training
+rf-detr/annotation
+rf-detr/docs
+rf-detr/export
+rf-detr/integration
+rf-detr/training
+rf-detr/detection/detector.py.backup
