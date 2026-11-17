@@ -441,8 +441,43 @@
                 <div class="quick-buttons">
                     <button class="btn btn-primary" onclick="quickCommand('position')">📍 Position</button>
                     <button class="btn btn-success" onclick="quickCommand('scan')">🔍 Scan</button>
+                    <button class="btn btn-secondary"
+                            onclick="document.getElementById('video-file').click()">
+                        🎥 Upload Video
+                    </button>
+
+                    <input type="file"
+                        id="video-file"
+                        accept=".mp4,.mov,.avi"
+                        style="display: none;"
+                        onchange="uploadVideo(this)">
+                    
+
                     <button class="btn btn-warning" onclick="quickCommand('colregs')">⚓ COLREGS</button>
                     <button class="btn btn-secondary" onclick="quickCommand('status')">⚙️ Status</button>
+                </div>
+
+                <div id="video-results" style="display: none; margin-top: 15px;">
+                        <h3>🎥 Processed Maritime Video</h3>
+
+                        <p id="video-status-message"></p>
+
+                        <video
+                            id="processed-video"
+                            controls
+                            playsinline
+                            style="width: 100%; border-radius: 8px;">
+                        </video>
+                </div>
+
+                <div id="video-perception" style="display: none; margin-top: 15px;">
+                    <h3>🌊 Live Video Perception Results</h3>
+
+                    <p id="video-frame-time">Video Time: --</p>
+                    <p id="video-navigability">Water Navigability: --</p>
+                    <p id="video-rfdetr">RF-DETR Detections: --</p>
+                    <p id="video-yolo">YOLO Detections: --</p>
+                    <p id="video-tracks">ByteTrack Vessels: --</p>
                 </div>
                 
                 <h3 style="color: #60a5fa; margin-top: 15px;">Custom Command</h3>
@@ -706,7 +741,148 @@
         function quickCommand(cmd) {
             socket.emit('quick_command', { command: cmd });
         }
+        async function uploadVideo(input) {
+            const file = input.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('video', file);
+
+            try {
+                const response = await fetch('/api/upload-video', {
+                method: 'POST',
+                body: formData
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.error || 'Upload failed');
+            }
+
+            // Start processing the uploaded video
+            const processResponse = await fetch('/api/process-video', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    video_id: result.video_id
+                 })
+            });
+
+            const processResult = await processResponse.json();
+
+            if (!processResponse.ok) {
+                throw new Error(processResult.error || 'Processing failed to start');
+                }
+
+            const videoSection = document.getElementById('video-results');
+            const statusMessage = document.getElementById('video-status-message');
+            const videoPlayer = document.getElementById('processed-video');
+
+            videoSection.style.display = 'block';
+            statusMessage.textContent = 'Processing video...';
+
+
+
+            while (true) {
+                const statusResponse = await fetch(
+                    `/api/video-status/${encodeURIComponent(processResult.video_id)}`
+                );
+
+                if (!statusResponse.ok) {
+                    throw new Error('Could not check processing status');
+                }
+
+                const job = await statusResponse.json();
+
+                if (job.status === 'complete') {
+                    statusMessage.textContent =
+                        `Processing complete! ${job.frames_processed} frames analyzed.`;
+
+                    videoPlayer.src =
+                        `/api/video-results/${encodeURIComponent(processResult.video_id)}/video`;
+
+                    videoPlayer.load();
+                    await loadVideoPerception(processResult.video_id);
+                    break;
+                }
+
+                if (job.status === 'error') {
+                    throw new Error(job.error);
+                }
+
+                if (job.status !== 'processing') {
+                    throw new Error(`Unexpected status: ${job.status}`);
+                }
+
+                await new Promise(resolve => setTimeout(resolve, 2000));
+            }
+
+        } catch (error) {
+            alert(`Upload failed: ${error.message}`);
+        } finally {
+            input.value = '';
+        }
+    }
         
+
+        async function loadVideoPerception(videoId) {
+            const response = await fetch(
+                `/api/video-results/${encodeURIComponent(videoId)}/snapshots`
+            );
+
+            if (!response.ok) {
+                throw new Error('Could not load video perception results');
+            }
+
+            const data = await response.json();
+            const snapshots = data.snapshots;
+
+            if (!snapshots || snapshots.length === 0) {
+                throw new Error('No perception snapshots available');
+            }
+
+            const player = document.getElementById('processed-video');
+            const panel = document.getElementById('video-perception');
+
+            panel.style.display = 'block';
+
+            function updatePerception() {
+                const time = player.currentTime;
+
+                const snapshot = snapshots.reduce((closest, current) =>
+                    Math.abs(current.video_timestamp_s - time) <
+                    Math.abs(closest.video_timestamp_s - time)
+                        ? current : closest
+                );
+
+                const stages = snapshot.stages || {};
+
+                document.getElementById('video-frame-time').textContent =
+                    `Video Time: ${snapshot.video_timestamp_s.toFixed(1)}s`;
+
+                document.getElementById('video-navigability').textContent =
+                    `Water Navigability: ${snapshot.navigability || 'Unknown'}`;
+
+                document.getElementById('video-rfdetr').textContent =
+                    `RF-DETR Detections: ${stages.rfdetr?.detection_count ?? 0}`;
+
+                document.getElementById('video-yolo').textContent =
+                    `YOLO Detections: ${stages.yolo?.detection_count ?? 0}`;
+
+                document.getElementById('video-tracks').textContent =
+                    `ByteTrack Vessels: ${stages.llm_maritime?.detection_count ?? 0}`;
+            }
+
+            player.ontimeupdate = updatePerception;
+            player.onseeked = updatePerception;
+
+            updatePerception();
+        }
+
+
         function runMission(prompt) {
             socket.emit('run_mission', { prompt: prompt });
         }
@@ -732,6 +908,22 @@
         
         // Initial vessel status
         updateVesselStatus();
+        // Load our previously analyzed AdobeStock 646 video
+        const savedVideoId = '596f481b5fdd4d1abe21f400fb09a7d8.mov';
+
+        const savedPlayer = document.getElementById('processed-video');
+        document.getElementById('video-results').style.display = 'block';
+        document.getElementById('video-status-message').textContent =
+            'Saved AdobeStock 646 analysis';
+
+        savedPlayer.src =
+            `/api/video-results/${encodeURIComponent(savedVideoId)}/video`;
+
+        savedPlayer.load();
+
+        loadVideoPerception(savedVideoId).catch(error => {
+            console.error('Video perception error:', error);
+        });
     </script>
 </body>
 </html>

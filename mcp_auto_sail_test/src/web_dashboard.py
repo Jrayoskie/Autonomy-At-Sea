@@ -18,10 +18,16 @@ import asyncio
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, Dict, Any
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, render_template, jsonify, request, send_file
 from flask_socketio import SocketIO, emit
 import sys
 import requests
+from uuid import uuid4
+from werkzeug.utils import secure_filename
+import subprocess
+import shutil
+import threading
+import re
 
 # Add src to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -353,6 +359,192 @@ def vessel_status():
         return jsonify(state)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+# Video upload configuration
+UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi"}
+app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB
+
+
+@app.route("/api/upload-video", methods=["POST"])
+def upload_video():
+    """Receive a video for maritime perception analysis."""
+
+    video = request.files.get("video")
+
+    if video is None or not video.filename:
+        return jsonify({"status": "error", "error": "No video provided"}), 400
+
+    filename = secure_filename(video.filename)
+    extension = Path(filename).suffix.lower()
+
+    if extension not in ALLOWED_VIDEO_EXTENSIONS:
+        return jsonify({
+            "status": "error",
+            "error": "Unsupported video format"
+        }), 400
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+    stored_name = f"{uuid4().hex}{extension}"
+    video_path = UPLOAD_DIR / stored_name
+    video.save(video_path)
+
+    return jsonify({
+        "status": "uploaded",
+        "filename": filename,
+        "video_id": stored_name,
+        "message": "Video uploaded successfully"
+    }), 201
+
+# Video processing
+LLM_REPO = Path(__file__).resolve().parents[2] / "LLM-Maritime-Autonomy"
+VIDEO_RESULTS_DIR = Path(__file__).resolve().parent.parent / "video_results"
+
+video_jobs = {}
+video_lock = threading.Lock()
+
+
+def process_video_job(video_id):
+    """Run LLM-Maritime on an uploaded video."""
+
+    try:
+        video_path = (UPLOAD_DIR / video_id).resolve()
+
+        weights = LLM_REPO / "models" / "maritime_v1_30epoch.pt"
+
+        llm_python = LLM_REPO / ".venv" / "bin" / "python"
+
+        command = [
+            str(llm_python),
+            "-m", "perception.inference.predict",
+            "--source", str(video_path),
+            "--weights", str(weights),
+        ]
+        result = subprocess.run(
+            command,
+            cwd=str(LLM_REPO),
+            capture_output=True,
+            text=True
+        )
+
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr[-2000:] or result.stdout[-2000:])
+
+        model_output = LLM_REPO / "runs" / "perception_baseline" / "predict"
+
+        annotated_video = (
+            model_output / "annotated" /
+            f"{Path(video_id).stem}_annotated.mp4"
+        )
+
+        detection_json = model_output / "detections.json"
+
+        if not annotated_video.exists() or not detection_json.exists():
+            raise FileNotFoundError("Model output files were not found")
+
+        # Preserve results separately for each upload.
+        result_dir = VIDEO_RESULTS_DIR / Path(video_id).stem
+        result_dir.mkdir(parents=True, exist_ok=True)
+
+        shutil.copy2(annotated_video, result_dir / "annotated.mp4")
+        shutil.copy2(detection_json, result_dir / "detections.json")
+
+        with open(detection_json, "r") as f:
+            frames = json.load(f)
+
+        video_jobs[video_id] = {
+            "status": "complete",
+            "frames_processed": len(frames),
+            "video_id": video_id
+        }
+
+    except Exception as e:
+        video_jobs[video_id] = {
+            "status": "error",
+            "error": str(e)
+        }
+
+    finally:
+        video_lock.release()
+
+
+@app.route("/api/process-video", methods=["POST"])
+def process_video():
+    data = request.get_json(silent=True) or {}
+    video_id = data.get("video_id", "")
+
+    if not re.fullmatch(r"[0-9a-f]{32}\.(mp4|mov|avi)", video_id):
+        return jsonify({"error": "Invalid video ID"}), 400
+
+    if not (UPLOAD_DIR / video_id).is_file():
+        return jsonify({"error": "Video not found"}), 404
+
+    if not video_lock.acquire(blocking=False):
+        return jsonify({"error": "Another video is processing"}), 409
+
+    video_jobs[video_id] = {"status": "processing"}
+
+    try:
+        socketio.start_background_task(process_video_job, video_id)
+    except Exception:
+        video_lock.release()
+        raise
+
+    return jsonify({"status": "processing", "video_id": video_id}), 202
+
+
+@app.route("/api/video-status/<video_id>")
+def video_status(video_id):
+    return jsonify(video_jobs.get(video_id, {"status": "unknown"}))
+
+@app.route("/api/video-results/<video_id>/video")
+def serve_processed_video(video_id):
+    """Serve the annotated video to the dashboard."""
+
+    if not re.fullmatch(r"[0-9a-f]{32}\.(mp4|mov|avi)", video_id):
+        return jsonify({"error": "Invalid video ID"}), 400
+
+    video_path = (
+        VIDEO_RESULTS_DIR
+        / Path(video_id).stem
+        / "annotated.mp4"
+    )
+
+    if not video_path.is_file():
+        return jsonify({"error": "Processed video not found"}), 404
+
+    return send_file(
+        video_path,
+        mimetype="video/mp4",
+        conditional=True
+    )
+
+@app.route("/api/video-results/<video_id>/snapshots")
+def serve_video_snapshots(video_id):
+    """Return synchronized perception results for a video."""
+
+    if not re.fullmatch(r"[0-9a-f]{32}\.(mp4|mov|avi)", video_id):
+        return jsonify({"error": "Invalid video ID"}), 400
+
+    results_path = (
+        VIDEO_RESULTS_DIR
+        / Path(video_id).stem
+        / "pipeline_snapshots.json"
+    )
+
+    if not results_path.is_file():
+        return jsonify({"error": "Pipeline results not found"}), 404
+
+    with results_path.open("r", encoding="utf-8") as f:
+        snapshots = json.load(f)
+
+    return jsonify({
+        "status": "complete",
+        "snapshot_count": len(snapshots),
+        "snapshots": snapshots
+    })
+
 
 
 @socketio.on('connect')

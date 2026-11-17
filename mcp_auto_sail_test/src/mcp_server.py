@@ -435,7 +435,11 @@ def get_vessel_classes() -> dict:
 # ===============================================================================
 
 @mcp.tool()
-def analyze_environment(trigger_yolo: bool = False) -> dict:
+def analyze_environment(
+    trigger_yolo: bool = False,
+    image_source: str = "auto", 
+    run_llm_maritime: bool = True
+) -> dict:
     """
     Full perception pipeline: capture, segment, detect edges, and optionally YOLO.
     
@@ -457,7 +461,7 @@ def analyze_environment(trigger_yolo: bool = False) -> dict:
     }
     
     # Stage 1: Capture
-    capture = _capture_environment("auto")
+    capture = _capture_environment(image_source)
     results["stages"]["capture"] = capture
     
     if capture.get("status") != "captured":
@@ -492,18 +496,24 @@ def analyze_environment(trigger_yolo: bool = False) -> dict:
     }
 
     # Stage 5: LLM Maritime Vessel Detection
-    llm_result = detect_llm_maritime()
-
-    results["stages"]["llm_maritime"] = {
-        "status": llm_result.get("status"),
-        "frame_count": llm_result.get("frame_count"),
-        "detection_count": llm_result.get("detection_count"),
-        "frames": llm_result.get("frames"),
-        "error": llm_result.get("error")
-    }
+     # Stage 5: LLM Maritime Vessel Detection
+    if run_llm_maritime:
+        llm_result = detect_llm_maritime()
+        results["stages"]["llm_maritime"] = {
+            "status": llm_result.get("status"),
+            "frame_count": llm_result.get("frame_count"),
+            "detection_count": llm_result.get("detection_count"),
+            "frames": llm_result.get("frames"),
+            "error": llm_result.get("error")
+        }
+    else:
+        results["stages"]["llm_maritime"] = {
+            "status": "skipped",
+            "reason": "Using existing full-video tracking results"
+        }
 
     # Stage 6: YOLO (conditional)
-    should_run_yolo = trigger_yolo or obstacles.get("trigger_yolo", False)
+    should_run_yolo = trigger_yolo or obstacles.get("should_invoke_yolo", False)
     
     if should_run_yolo:
         yolo_result = _detect_vessels_from_capture()
