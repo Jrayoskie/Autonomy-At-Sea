@@ -40,6 +40,7 @@ click==8.5.1
     #   uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via
+    #   pytest
     #   tqdm
     #   typer
 contourpy==1.3.3 ; python_full_version < '3.12'
@@ -109,6 +110,8 @@ idna==3.20
     #   httpx
     #   httpx2
     #   requests
+iniconfig==2.3.1
+    # via pytest
 itsdangerous==2.2.0
     # via flask
 jinja2==3.1.6
@@ -203,6 +206,7 @@ packaging==26.3
     # via
     #   huggingface-hub
     #   matplotlib
+    #   pytest
     #   transformers
 pillow==11.1.0
     # via
@@ -215,6 +219,8 @@ pillow==11.1.0
     #   ultralytics
 pillow-heif==1.8.1
     # via -r requirements.txt
+pluggy==1.7.0
+    # via pytest
 polars==2.1.0
     # via ultralytics
 polars-runtime-32==2.1.0
@@ -237,11 +243,15 @@ pydeprecate==0.9.0
     #   rfdetr
     #   supervision
 pygments==2.21.0
-    # via rich
+    # via
+    #   pytest
+    #   rich
 pyjwt==2.15.1
     # via mcp
 pyparsing==3.3.3
     # via matplotlib
+pytest==9.2.0
+    # via -r requirements.txt
 python-dateutil==4.0.0
     # via matplotlib
 python-dotenv==1.2.4
