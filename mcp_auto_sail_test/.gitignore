@@ -19,6 +19,9 @@ models/*
 # Output files (generated visualizations and data)
 # =============================================================================
 output/
+# Dashboard video uploads and their processing results (hundreds of MB)
+uploads/
+video_results/
 
 *.bmp
 *.jpg

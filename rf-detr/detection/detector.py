@@ -43,6 +43,16 @@ import numpy as np
 from PIL import Image
 import logging
 
+# COCO class names for the pretrained model (e.g. 9 -> "boat"), so detections
+# aren't labeled "class_9". The module moved between rfdetr versions.
+try:
+    from rfdetr.assets.coco_classes import COCO_CLASSES
+except ImportError:
+    try:
+        from rfdetr.util.coco_classes import COCO_CLASSES
+    except ImportError:
+        COCO_CLASSES = {}
+
 # Configure logging
 logger = logging.getLogger(__name__)
 
@@ -522,7 +532,7 @@ class MaritimeRFDETR:
             if self.use_colregs_classes and class_id < len(self.class_names):
                 class_name = self.class_names[class_id]
             else:
-                class_name = f"class_{class_id}"
+                class_name = COCO_CLASSES.get(int(class_id), f"class_{class_id}")
             
             # Normalize bbox
             x1, y1, x2, y2 = box

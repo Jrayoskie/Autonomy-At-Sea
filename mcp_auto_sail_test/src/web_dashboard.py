@@ -44,6 +44,7 @@ OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
 
 # Import MCP server functions
 import mcp_server as server
+from video_pipeline import analyze_video_frames, make_browser_playable
 
 # Global state
 current_mission = {
@@ -410,11 +411,15 @@ def process_video_job(video_id):
 
     try:
         video_path = (UPLOAD_DIR / video_id).resolve()
+        video_jobs[video_id] = {"status": "processing",
+                                "message": "Tracking vessels across the whole video (LLM-Maritime)..."}
 
         weights = LLM_REPO / "models" / "maritime_v1_30epoch.pt"
 
-        llm_python = LLM_REPO / ".venv" / "bin" / "python"
-
+        # Same Python as the dashboard: its environment (built from requirements-lock.txt)
+        # already has everything predict.py needs, so no separate LLM-Maritime .venv is required
+        llm_python = Path(sys.executable)
+        
         command = [
             str(llm_python),
             "-m", "perception.inference.predict",
@@ -447,15 +452,29 @@ def process_video_job(video_id):
         result_dir = VIDEO_RESULTS_DIR / Path(video_id).stem
         result_dir.mkdir(parents=True, exist_ok=True)
 
-        shutil.copy2(annotated_video, result_dir / "annotated.mp4")
+        video_jobs[video_id] = {"status": "processing",
+                                "message": "Converting the annotated video for the browser..."}
+        make_browser_playable(annotated_video, result_dir / "annotated.mp4")
         shutil.copy2(detection_json, result_dir / "detections.json")
 
-        with open(detection_json, "r") as f:
-            frames = json.load(f)
+                # Run the perception pipeline on one frame every 0.5 s, reporting progress as it goes
+        def report_progress(done, total):
+            video_jobs[video_id] = {
+                "status": "processing",
+                "message": f"Analyzing frame {done}/{total} (segmentation, RF-DETR, YOLO)...",
+            }
+
+        snapshots = analyze_video_frames(video_path, result_dir, on_progress=report_progress)
+
+        # Add the same detector summary the Perception Results panel uses
+        for snapshot in snapshots:
+            snapshot["summary"] = summarize_perception(snapshot)
+        (result_dir / "pipeline_snapshots.json").write_text(
+            json.dumps(snapshots, indent=2, default=str))
 
         video_jobs[video_id] = {
             "status": "complete",
-            "frames_processed": len(frames),
+            "frames_processed": len(snapshots),
             "video_id": video_id
         }
 
@@ -486,7 +505,8 @@ def process_video():
     video_jobs[video_id] = {"status": "processing"}
 
     try:
-        socketio.start_background_task(process_video_job, video_id)
+        # A real thread, so the server keeps answering status checks during the ~1 minute job
+        threading.Thread(target=process_video_job, args=(video_id,), daemon=True).start()
     except Exception:
         video_lock.release()
         raise
@@ -519,6 +539,31 @@ def serve_processed_video(video_id):
         mimetype="video/mp4",
         conditional=True
     )
+@app.route("/api/video-results/<video_id>/frames/<filename>")
+def serve_video_frame(video_id, filename):
+    """Serve one snapshot's segmentation or YOLO image (saved by video_pipeline.py)."""
+    if not re.fullmatch(r"[0-9a-f]{32}\.(mp4|mov|avi)", video_id):
+        return jsonify({"error": "Invalid video ID"}), 400
+    if not re.fullmatch(r"\d{4}_(segmentation|yolo)\.jpg", filename):
+        return jsonify({"error": "Invalid image name"}), 400
+
+    image_path = VIDEO_RESULTS_DIR / Path(video_id).stem / "frames" / filename
+    if not image_path.is_file():
+        return jsonify({"error": "Image not found"}), 404
+
+    return send_file(image_path, mimetype="image/jpeg")
+
+
+@app.route("/api/video-results/latest")
+def latest_video():
+    """The most recently processed upload, so the dashboard can show it when the page opens."""
+    finished = sorted(VIDEO_RESULTS_DIR.glob("*/pipeline_snapshots.json"),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+    for snapshots_file in finished:
+        uploads = list(UPLOAD_DIR.glob(f"{snapshots_file.parent.name}.*"))
+        if uploads:
+            return jsonify({"video_id": uploads[0].name})
+    return jsonify({"error": "No processed videos yet"}), 404
 
 @app.route("/api/video-results/<video_id>/snapshots")
 def serve_video_snapshots(video_id):

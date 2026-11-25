@@ -664,7 +664,8 @@
         });
 
         // Summary of analyze_environment(): one card per detector (RF-DETR, LLM-Maritime, YOLO)
-        socket.on('perception_summary', (data) => {
+        socket.on('perception_summary', (data) => renderPerceptionSummary(data));
+        function renderPerceptionSummary(data, timeLabel = new Date().toLocaleTimeString()) {
             const cards = data.detectors.map((det) => {
                 const state = det.status === 'success' ? '' : (det.status === 'skipped' ? 'skipped' : 'error');
                 const count = det.count ?? '—';
@@ -688,13 +689,13 @@
                 <h3>🛰️ Perception Results</h3>
                 <div class="perception-summary">${escapeHtml(data.navigability || 'Navigability unknown')}${distance}</div>
                 <div class="detector-cards">${cards}</div>
-                <div class="timestamp">${new Date().toLocaleTimeString()}</div>
+                <div class="timestamp">${timeLabel}</div>
             `;
 
             // The detectors often disagree, so show the highest count any of them reported
             vesselCount = Math.max(0, ...data.detectors.map((det) => det.count || 0));
             document.getElementById('vessel-count').textContent = vesselCount;
-        });
+        }
 
         // Detector labels come from model output; escape them before putting them in HTML
         function escapeHtml(text) {
@@ -817,6 +818,7 @@
                     throw new Error(`Unexpected status: ${job.status}`);
                 }
 
+                statusMessage.textContent = job.message || 'Processing video...';
                 await new Promise(resolve => setTimeout(resolve, 2000));
             }
 
@@ -826,7 +828,54 @@
             input.value = '';
         }
     }
-        
+    
+        // Show one video snapshot in the Visualizations panel and log changes in the activity feed
+        function showVideoSnapshot(videoId, snapshot, previous, snapshots, seenTracks) {
+            const timeLabel = `Video ${snapshot.video_timestamp_s.toFixed(1)}s`;
+            const imageBase = `/api/video-results/${encodeURIComponent(videoId)}/frames/`;
+            const images = snapshot.images || {};
+
+            if (snapshot.summary) {
+                renderPerceptionSummary(snapshot.summary, timeLabel);
+            }
+            if (images.segmentation) {
+                document.getElementById('segmentation-display').innerHTML = `
+                    <h3>🌊 Water Segmentation</h3>
+                    <img src="${imageBase}${images.segmentation}" alt="Segmentation">
+                    <div class="timestamp">${timeLabel}</div>`;
+            }
+            if (images.yolo) {
+                document.getElementById('yolo-display').innerHTML = `
+                    <h3>🎯 YOLO Vessel Detection</h3>
+                    <img src="${imageBase}${images.yolo}" alt="YOLO Detection">
+                    <div class="timestamp">${timeLabel}</div>`;
+            }
+
+            // YOLO Triggered: how many analyzed frames YOLO ran on, up to this point in the video
+            const yoloRuns = snapshots.filter(
+                (s) => s.yolo_triggered && s.video_timestamp_s <= snapshot.video_timestamp_s
+            ).length;
+            document.getElementById('yolo-count').textContent = yoloRuns;
+
+            // Log only real events: navigability changed, or the tracker saw a vessel ID for the
+            // first time. (Detector counts change every half second, which flooded the feed.)
+            const tracked = snapshot.stages?.llm_maritime?.detections || [];
+            const newVessels = tracked.filter((d) => d.track_id != null && !seenTracks.has(d.track_id));
+            newVessels.forEach((d) => seenTracks.add(d.track_id));
+
+            const events = [];
+            if (!previous || snapshot.navigability !== previous.navigability) {
+                events.push(escapeHtml(snapshot.navigability || 'Navigability unknown'));
+            }
+            if (newVessels.length) {
+                const names = newVessels.slice(0, 5).map((d) => `${escapeHtml(d.class_name || 'Vessel')} #${d.track_id}`);
+                const more = newVessels.length > 5 ? ` +${newVessels.length - 5} more` : '';
+                events.push(`New vessel${newVessels.length > 1 ? 's' : ''}: ${names.join(', ')}${more}`);
+            }
+            if (events.length) {
+                addActivity('Video', `<strong>${timeLabel}</strong>: ${events.join(' · ')}`, '#f59e0b');
+            }
+        }
 
         async function loadVideoPerception(videoId) {
             const response = await fetch(
@@ -848,6 +897,9 @@
             const panel = document.getElementById('video-perception');
 
             panel.style.display = 'block';
+
+            let lastSnapshot = null;
+            const seenTracks = new Set();   // tracker IDs already announced in the activity feed
 
             function updatePerception() {
                 const time = player.currentTime;
@@ -874,6 +926,12 @@
 
                 document.getElementById('video-tracks').textContent =
                     `ByteTrack Vessels: ${stages.llm_maritime?.detection_count ?? 0}`;
+
+                // Update the right-hand panels only when playback reaches a new snapshot
+                if (snapshot !== lastSnapshot) {
+                    showVideoSnapshot(videoId, snapshot, lastSnapshot, snapshots, seenTracks);
+                    lastSnapshot = snapshot;
+                }
             }
 
             player.ontimeupdate = updatePerception;
@@ -908,22 +966,21 @@
         
         // Initial vessel status
         updateVesselStatus();
-        // Load our previously analyzed AdobeStock 646 video
-        const savedVideoId = '596f481b5fdd4d1abe21f400fb09a7d8.mov';
+        // Show the most recently processed video when the page opens
+        async function loadLatestVideo() {
+            const response = await fetch('/api/video-results/latest');
+            if (!response.ok) return;   // nothing processed yet
+            const { video_id: videoId } = await response.json();
 
-        const savedPlayer = document.getElementById('processed-video');
-        document.getElementById('video-results').style.display = 'block';
-        document.getElementById('video-status-message').textContent =
-            'Saved AdobeStock 646 analysis';
+            const player = document.getElementById('processed-video');
+            document.getElementById('video-results').style.display = 'block';
+            document.getElementById('video-status-message').textContent = 'Most recent processed video';
+            player.src = `/api/video-results/${encodeURIComponent(videoId)}/video`;
+            player.load();
+            await loadVideoPerception(videoId);
+        }
 
-        savedPlayer.src =
-            `/api/video-results/${encodeURIComponent(savedVideoId)}/video`;
-
-        savedPlayer.load();
-
-        loadVideoPerception(savedVideoId).catch(error => {
-            console.error('Video perception error:', error);
-        });
+        loadLatestVideo().catch((error) => console.error('Video perception error:', error));
     </script>
 </body>
 </html>
