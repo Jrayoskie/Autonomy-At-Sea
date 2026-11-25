@@ -13,7 +13,7 @@ import sys
 import time
 
 # Configuration
-OLLAMA_URL = "http://localhost:11434"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL_NAME = "qwen2.5:3b"
 
 # ANSI colors for demo
@@ -71,7 +71,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "capture_environment",
-            "description": "Capture camera image and run full autonomous analysis: segmentation → edge detection → YOLO (if needed) → COLREGS. This is the primary perception tool.",
+            "description": "Capture an image of the environment for analysis. Must be called before segment_navigable_water.",
             "parameters": {"type": "object", "properties": {}, "required": []}
         }
     },
@@ -79,7 +79,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "segment_navigable_water",
-            "description": "Analyze water segmentation from the most recently captured image. Call capture_environment first.",
+            "description": "Run water segmentation on captured image to identify navigable areas and distances to obstacles. Call capture_environment first.",
             "parameters": {"type": "object", "properties": {}, "required": []}
         }
     },
@@ -87,8 +87,67 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "detect_vessels",
-            "description": "Run YOLO to detect vessels near OUR position. Call this when asked about nearby vessels or vessels in vicinity.",
+            "description": "Get all vessels detected by the vision system (YOLO). Returns list of vessels with bearing, distance, type, and crossing situation.",
             "parameters": {"type": "object", "properties": {}, "required": []}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_vessels_rfdetr",
+            "description": "Run RF-DETR object detection on the captured image.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {
+                        "type": "string",
+                        "description": "Image path. Leave empty to use the last captured image."
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "description": "Detection confidence threshold, default 0.5"
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_llm_maritime",
+            "description": "Run LLM Maritime vessel detection and tracking.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {
+                        "type": "string",
+                        "description": "Image path. Leave empty to use the last captured image."
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "description": "Detection confidence threshold, default 0.25"
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_environment",
+            "description": "Run the combined perception pipeline including Spatial Awareness, RF-DETR, LLM Maritime, and conditional YOLO detection.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "trigger_yolo": {
+                        "type": "boolean",
+                        "description": "Force YOLO detection, default false"
+                    }
+                },
+                "required": []
+            }
         }
     },
     {
@@ -134,6 +193,17 @@ def execute_tool(name: str, arguments: dict) -> dict:
             image_path = arguments.get("image_path", "")
             confidence = arguments.get("confidence", 0.5)
             return server.detect_vessels(image_path, confidence)
+        elif name == "detect_vessels_rfdetr":
+            image_path = arguments.get("image_path", "")
+            confidence = arguments.get("confidence", 0.5)
+            return server.detect_vessels_rfdetr(image_path, confidence)
+        elif name == "detect_llm_maritime":
+            image_path = arguments.get("image_path", "")
+            confidence = arguments.get("confidence", 0.25)
+            return server.detect_llm_maritime(image_path, confidence)
+        elif name == "analyze_environment":
+            trigger_yolo = arguments.get("trigger_yolo", False)
+            return server.analyze_environment(trigger_yolo)
         elif name == "check_colregs_situation":
             return server.check_colregs_situation()
         elif name == "get_system_status":
@@ -173,10 +243,11 @@ def run_with_tools(user_prompt: str, show_thinking: bool = True) -> str:
 MANDATORY TOOL USAGE - You MUST call tools. NEVER ask questions:
 
 1. "position/heading/speed" → CALL get_vessel_position() immediately
-2. "analyze/scan/capture environment" → CALL capture_environment() immediately  
-3. "change course/heading" → CALL set_heading() immediately
-4. "change speed" → CALL set_speed() immediately
-5. "COLREGS/collision/vessels" → CALL check_colregs_situation() immediately
+2. "nearby vessels" → CALL analyze_environment() with trigger_yolo=True to run all perception models
+3. "navigable water/analyze/scan environment" → CALL analyze_environment() with trigger_yolo=False for conditional YOLO detection
+4. "change course/heading" → CALL set_heading() immediately
+5. "change speed" → CALL set_speed() immediately
+6. "COLREGS/collision" → CALL analyze_environment() with trigger_yolo=True first, then check_colregs_situation()
 
 The capture_environment() tool is FULLY AUTONOMOUS:
 - Selects image automatically
@@ -233,6 +304,27 @@ Report only what the tools returned. Never invent readings."""
             # Execute the tool
             start = time.time()
             tool_result = execute_tool(tool_name, tool_args)
+
+            # Complete COLREGS analysis after successful environment analysis.
+            # Avoid a duplicate if Qwen already requested the COLREGS tool.
+            if (
+                "colregs" in user_prompt.lower()
+                and tool_name == "analyze_environment"
+                and tool_result.get("status") == "success"
+                and not any(
+                    call.get("function", {}).get("name") == "check_colregs_situation"
+                    for call in tool_calls
+                )
+            ):
+                if show_thinking:
+                    cprint(Colors.YELLOW, "  -> Follow-up: check_colregs_situation({})")
+
+                colregs_result = execute_tool("check_colregs_situation", {})
+                tool_result = {
+                    "environment_analysis": tool_result,
+                    "colregs_analysis": colregs_result
+                }
+
             elapsed = time.time() - start
             
             if show_thinking:

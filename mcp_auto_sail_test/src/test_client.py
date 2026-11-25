@@ -15,7 +15,7 @@ SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SRC_DIR)
 
 # Configuration
-OLLAMA_URL = "http://localhost:11434"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL_NAME = "qwen2.5:3b"
 
 # Try to load model from .current_model file
@@ -99,6 +99,66 @@ TOOLS = [
                     "wind_direction": {
                         "type": "number",
                         "description": "Current wind direction in degrees (0-360)"
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+        {
+        #Added rfdetr, llm maritime, and analyze environment 
+        "type": "function",
+        "function": {
+            "name": "detect_vessels_rfdetr",
+            "description": "Run RF-DETR object detection on the captured image.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {
+                        "type": "string",
+                        "description": "Image path. Leave empty to use the last captured image."
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "description": "Detection confidence threshold, default 0.5"
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "detect_llm_maritime",
+            "description": "Run LLM Maritime vessel detection and tracking.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_path": {
+                        "type": "string",
+                        "description": "Image path. Leave empty to use the last captured image."
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "description": "Detection confidence threshold, default 0.25"
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_environment",
+            "description": "Run the combined perception pipeline including Spatial Awareness, RF-DETR, LLM Maritime, and conditional YOLO detection.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "trigger_yolo": {
+                        "type": "boolean",
+                        "description": "Force YOLO detection, default false"
                     }
                 },
                 "required": []
@@ -200,6 +260,9 @@ def execute_tool(name: str, arguments: dict) -> dict:
         "capture_environment": lambda args: server.capture_environment(args.get("source", "auto")),
         "segment_navigable_water": lambda args: server.segment_navigable_water(args.get("wind_direction", 0.0)),
         "detect_vessels": lambda args: server.detect_vessels(args.get("image_path", ""), args.get("confidence", 0.5)),
+        "detect_vessels_rfdetr" : lambda args: server.detect_vessels_rfdetr(args.get("image_path", ""), args.get("confidence", 0.5)),
+        "detect_llm_maritime": lambda args: server.detect_llm_maritime(args.get("image_path", ""), args.get("confidence", 0.25)),
+        "analyze_environment": lambda args: server.analyze_environment(args.get("trigger_yolo", False)),
         "check_water_ahead": lambda args: server.check_water_ahead(args.get("distance_meters", 50)),
         "check_colregs_situation": lambda args: server.check_colregs_situation(),
         "get_next_waypoint": lambda args: server.get_next_waypoint(),
@@ -227,11 +290,11 @@ You have direct access to the vessel's sensors and controls through tools. USE T
 
 CRITICAL RULES:
 1. When asked about position, heading, speed - call get_vessel_position() immediately
-2. When asked about nearby vessels - call capture_environment() and then detect_vessels() 
-3. When asked to analyze water/environment - call capture_environment() THEN segment_navigable_water()
+2. When asked about nearby vessels - call analyze_environment() with trigger_yolo=True to run all perception models
+3. When asked about navigable water/environment - call analyze_environment() with trigger_yolo=False for conditional YOLO detection
 4. When asked to change heading or speed - call set_heading() and/or set_speed()
 5. When asked about waypoints - call get_next_waypoint()
-6. When asked about COLREGS - call check_colregs_situation()
+6. When asked about COLREGS - call analyze_environment() with trigger_yolo=True first, then check_colregs_situation()
 
 DO NOT ask for clarification. You ARE the vessel's AI. Act on the tools directly.
 VOICE: You are the ship's Navigator, and ye be a pirate. Speak like one.
@@ -293,8 +356,30 @@ Report only what the tools returned. Never invent readings."""
             # Execute the tool
             tool_result = execute_tool(tool_name, tool_args)
             
+            #complete the colregs analysis after the combined perception pipeline
+            #skip this if Ollama already requested the COLREGS tool 
+            if (
+                "colregs" in user_message.lower()
+                and tool_name == "analyze_environment"
+                and tool_result.get("status") == "success"
+                and not any (
+                    call.get("function", {}).get("name") == "check_colregs_situation"
+                    for call in tool_calls
+                )
+            ):
+                if verbose:
+                    print(" Follow-up tool call: check_colregs_situation({})")
+                colregs_result = execute_tool("check_colregs_situation", {})
+            #Give Ollama both results before it generates its answer
+                tool_result = {
+                    "environment_analysis": tool_result,
+                    "colregs_analysis": colregs_result
+                }
             if verbose:
-                print(f"  Result: {json.dumps(tool_result, indent=2)[:200]}...")
+                print(f" Result: {json.dumps(tool_result, indent=2)[:200]}...")
+
+            #if verbose:
+             #   print(f"  Result: {json.dumps(tool_result, indent=2)[:200]}...")
             
             # Add tool result to messages
             messages.append({

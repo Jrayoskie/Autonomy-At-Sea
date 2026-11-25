@@ -6,12 +6,35 @@ Provides tool-calling capabilities for autonomous maritime research.
 Uses FastMCP to expose functions that an LLM can call.
 """
 
+import sys
+
+# When run as an MCP server over stdio, stdout is reserved for MCP's JSON messages.
+# Any print() there (ours, vision.py, yolo_detection.py, the U-Net code) corrupts
+# the stream, so send print() output to stderr instead. MCP writes through
+# sys.stdout.buffer, which stays the real stdout.
+class _PrintsToStderr:
+    def __init__(self, real_stdout):
+        self.buffer = real_stdout.buffer
+
+    def write(self, text):
+        return sys.stderr.write(text)
+
+    def flush(self):
+        sys.stderr.flush()
+
+
+if __name__ == "__main__":
+    sys.stdout = _PrintsToStderr(sys.stdout)
+
+
 import asyncio
 import random
 import math
 from datetime import datetime
 from typing import Optional
 from mcp.server.fastmcp import FastMCP
+from rfdetr_detection import detect_vessels_rfdetr as _detect_vessels_rfdetr
+from llm_maritime_detection import detect_llm_maritime as _detect_llm_maritime
 
 # Import vision module for segmentation
 from vision import (
@@ -312,7 +335,7 @@ def list_available_images() -> dict:
 
 
 # ===============================================================================
-# Perception Tools - YOLO Vessel Detection (Real Model)
+# Perception Tools - Vessel Detection (YOLO, RF-DETR, LLM Maritime)
 # ===============================================================================
 
 @mcp.tool()
@@ -337,6 +360,43 @@ def detect_vessels(image_path: str = "", confidence: float = 0.5) -> dict:
     else:
         return _detect_vessels_from_capture()
 
+@mcp.tool()
+def detect_vessels_rfdetr(image_path: str = "", confidence: float = 0.5) -> dict:
+    """
+    Run RF-DETR vessel detection.
+    Uses the most recently captured image if no path is provided.
+    """
+    if not image_path:
+        from vision import _current_capture
+
+        if _current_capture is None:
+            return {
+                "status": "error",
+                "error": "No image captured. Run capture_environment first."
+            }
+
+        image_path = _current_capture["source_path"]
+
+    return _detect_vessels_rfdetr(image_path, confidence)
+
+@mcp.tool()
+def detect_llm_maritime(image_path: str = "", confidence: float = 0.25) -> dict:
+    """
+    Run LLM Maritime vessel detection.
+    Uses the most recently captured image if no path is provided.
+    """
+    if not image_path:
+        from vision import _current_capture
+
+        if _current_capture is None:
+            return {
+                "status": "error",
+                "error": "No image captured. Run capture_environment first."
+            }
+
+        image_path = _current_capture["source_path"]
+
+    return _detect_llm_maritime(image_path, confidence)
 
 @mcp.tool()
 def get_colregs_recommendation(vessel_type: str, bearing: float) -> dict:
@@ -375,7 +435,11 @@ def get_vessel_classes() -> dict:
 # ===============================================================================
 
 @mcp.tool()
-def analyze_environment(trigger_yolo: bool = False) -> dict:
+def analyze_environment(
+    trigger_yolo: bool = False,
+    image_source: str = "auto", 
+    run_llm_maritime: bool = True
+) -> dict:
     """
     Full perception pipeline: capture, segment, detect edges, and optionally YOLO.
     
@@ -397,7 +461,7 @@ def analyze_environment(trigger_yolo: bool = False) -> dict:
     }
     
     # Stage 1: Capture
-    capture = _capture_environment("auto")
+    capture = _capture_environment(image_source)
     results["stages"]["capture"] = capture
     
     if capture.get("status") != "captured":
@@ -420,8 +484,36 @@ def analyze_environment(trigger_yolo: bool = False) -> dict:
     obstacles = analyze_for_obstacles(distances)
     results["stages"]["edge_detection"] = obstacles
     
-    # Stage 4: YOLO (conditional)
-    should_run_yolo = trigger_yolo or obstacles.get("trigger_yolo", False)
+   
+    # Stage 4: RF-DETR Vessel Detection
+    rfdetr_result = detect_vessels_rfdetr()
+    
+    results["stages"]["rfdetr"] = {
+        "status": rfdetr_result.get("status"),
+        "detection_count": rfdetr_result.get("detection_count"),
+        "detections": rfdetr_result.get("detections"),
+        "error": rfdetr_result.get("error")
+    }
+
+    # Stage 5: LLM Maritime Vessel Detection
+     # Stage 5: LLM Maritime Vessel Detection
+    if run_llm_maritime:
+        llm_result = detect_llm_maritime()
+        results["stages"]["llm_maritime"] = {
+            "status": llm_result.get("status"),
+            "frame_count": llm_result.get("frame_count"),
+            "detection_count": llm_result.get("detection_count"),
+            "frames": llm_result.get("frames"),
+            "error": llm_result.get("error")
+        }
+    else:
+        results["stages"]["llm_maritime"] = {
+            "status": "skipped",
+            "reason": "Using existing full-video tracking results"
+        }
+
+    # Stage 6: YOLO (conditional)
+    should_run_yolo = trigger_yolo or obstacles.get("should_invoke_yolo", False)
     
     if should_run_yolo:
         yolo_result = _detect_vessels_from_capture()
@@ -561,7 +653,7 @@ def check_colregs_situation() -> dict:
     status = get_current_capture_status()
     
     # Check if we have YOLO results
-    if status.get("status") != "captured":
+    if status.get("status") not in ("ready", "segmented"):
         return {
             "status": "no_capture",
             "recommendation": "Run analyze_environment() to detect vessels",

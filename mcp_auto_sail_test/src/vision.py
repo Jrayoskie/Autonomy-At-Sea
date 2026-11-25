@@ -18,7 +18,12 @@ from typing import Optional, Dict, Any, List
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 # Add the water_segment project to path for importing Calc
-WATER_SEGMENT_PATH = Path("/home/jetson/projects/water_segment")
+WATER_SEGMENT_PATH = Path(
+    os.environ.get(
+        "WATER_SEGMENT_PATH", 
+        str(PROJECT_DIR.parent / "spatialawareness4sailing")
+    )
+)
 sys.path.insert(0, str(WATER_SEGMENT_PATH))
 sys.path.insert(0, str(WATER_SEGMENT_PATH / "app"))
 
@@ -99,7 +104,7 @@ def _get_calc():
             original_dir = os.getcwd()
             os.chdir(WATER_SEGMENT_PATH)
             
-            from calc import Calc
+            from calc.calc import Calc
             _calc_instance = Calc()
             
             os.chdir(original_dir)

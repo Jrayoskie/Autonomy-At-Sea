@@ -11,6 +11,8 @@ venv/
 # Model weights (Prevents GitHub 100MB limit rejections)
 *.pt
 # !models/*.pt
+# Exception: the trained detector used by the MCP tool detect_llm_maritime (~6 MB)
+!models/maritime_v1_30epoch.pt
 
 # Video/Output Safety Catch-All
 *.mp4

@@ -275,6 +275,58 @@
             padding: 40px;
             font-style: italic;
         }
+
+        /* Perception Results panel (one card per detector) */
+        .perception-summary {
+            color: #cbd5e1;
+            font-size: 13px;
+            margin-bottom: 10px;
+        }
+
+        .detector-cards {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            text-align: left;
+        }
+
+        .detector-card {
+            background: #1e293b;
+            border-radius: 4px;
+            padding: 8px 10px;
+            border-left: 4px solid #10b981;
+            font-size: 12px;
+        }
+
+        .detector-card.error { border-left-color: #ef4444; }
+        .detector-card.skipped { border-left-color: #64748b; }
+
+        /* Name on the left, count on the right, on one line */
+        .detector-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 4px;
+        }
+
+        .detector-card .detector-name {
+            color: #e0e7ff;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+
+        .detector-card .detector-count {
+            color: #a7f3d0;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .detector-card ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            color: #94a3b8;
+        }
         
         .metrics {
             display: grid;
@@ -356,7 +408,7 @@
 <body>
     <div class="header">
         <h1>⚓ Maritime MCP Dashboard</h1>
-        <div class="subtitle">Autonomous Navigation System - Jetson Orin Nano + Ollama + FunctionGemma</div>
+        <div class="subtitle">Autonomous Navigation System - Jetson Orin Nano + Ollama + Qwen 2.5 3B</div>
     </div>
     
     <div class="container">
@@ -389,8 +441,43 @@
                 <div class="quick-buttons">
                     <button class="btn btn-primary" onclick="quickCommand('position')">📍 Position</button>
                     <button class="btn btn-success" onclick="quickCommand('scan')">🔍 Scan</button>
+                    <button class="btn btn-secondary"
+                            onclick="document.getElementById('video-file').click()">
+                        🎥 Upload Video
+                    </button>
+
+                    <input type="file"
+                        id="video-file"
+                        accept=".mp4,.mov,.avi"
+                        style="display: none;"
+                        onchange="uploadVideo(this)">
+                    
+
                     <button class="btn btn-warning" onclick="quickCommand('colregs')">⚓ COLREGS</button>
                     <button class="btn btn-secondary" onclick="quickCommand('status')">⚙️ Status</button>
+                </div>
+
+                <div id="video-results" style="display: none; margin-top: 15px;">
+                        <h3>🎥 Processed Maritime Video</h3>
+
+                        <p id="video-status-message"></p>
+
+                        <video
+                            id="processed-video"
+                            controls
+                            playsinline
+                            style="width: 100%; border-radius: 8px;">
+                        </video>
+                </div>
+
+                <div id="video-perception" style="display: none; margin-top: 15px;">
+                    <h3>🌊 Live Video Perception Results</h3>
+
+                    <p id="video-frame-time">Video Time: --</p>
+                    <p id="video-navigability">Water Navigability: --</p>
+                    <p id="video-rfdetr">RF-DETR Detections: --</p>
+                    <p id="video-yolo">YOLO Detections: --</p>
+                    <p id="video-tracks">ByteTrack Vessels: --</p>
                 </div>
                 
                 <h3 style="color: #60a5fa; margin-top: 15px;">Custom Command</h3>
@@ -452,7 +539,12 @@
                         <div class="metric-value" id="vessel-count">0</div>
                     </div>
                 </div>
-                
+
+                <div class="image-display" id="perception-display">
+                    <h3>🛰️ Perception Results</h3>
+                    <div class="no-image">No perception results yet</div>
+                </div>
+
                 <div class="image-display" id="segmentation-display">
                     <h3>🌊 Water Segmentation</h3>
                     <div class="no-image">No segmentation data yet</div>
@@ -570,7 +662,48 @@
                 `;
             }
         });
-        
+
+        // Summary of analyze_environment(): one card per detector (RF-DETR, LLM-Maritime, YOLO)
+        socket.on('perception_summary', (data) => renderPerceptionSummary(data));
+        function renderPerceptionSummary(data, timeLabel = new Date().toLocaleTimeString()) {
+            const cards = data.detectors.map((det) => {
+                const state = det.status === 'success' ? '' : (det.status === 'skipped' ? 'skipped' : 'error');
+                const count = det.count ?? '—';
+                const list = det.detections.length
+                    ? det.detections.map((d) => `<li>${escapeHtml(d.label)} · ${d.confidence}</li>`).join('')
+                    : '<li>No detections</li>';
+                const extra = det.error ? `<li>⚠️ ${escapeHtml(det.error)}</li>`
+                            : det.note ? `<li>${escapeHtml(det.note)}</li>` : '';
+                return `
+                    <div class="detector-card ${state}">
+                        <div class="detector-header">
+                            <span class="detector-name">${det.name}</span>
+                            <span class="detector-count">${count}</span>
+                        </div>
+                        <ul>${list}${extra}</ul>
+                    </div>`;
+            }).join('');
+
+            const distance = data.min_distance_ft != null ? ` · closest obstacle ${data.min_distance_ft} ft` : '';
+            document.getElementById('perception-display').innerHTML = `
+                <h3>🛰️ Perception Results</h3>
+                <div class="perception-summary">${escapeHtml(data.navigability || 'Navigability unknown')}${distance}</div>
+                <div class="detector-cards">${cards}</div>
+                <div class="timestamp">${timeLabel}</div>
+            `;
+
+            // The detectors often disagree, so show the highest count any of them reported
+            vesselCount = Math.max(0, ...data.detectors.map((det) => det.count || 0));
+            document.getElementById('vessel-count').textContent = vesselCount;
+        }
+
+        // Detector labels come from model output; escape them before putting them in HTML
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = String(text);
+            return div.innerHTML;
+        }
+
         function addActivity(type, content, color, cssClass = '') {
             const feed = document.getElementById('activity-feed');
             const item = document.createElement('div');
@@ -609,7 +742,205 @@
         function quickCommand(cmd) {
             socket.emit('quick_command', { command: cmd });
         }
-        
+        async function uploadVideo(input) {
+            const file = input.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('video', file);
+
+            try {
+                const response = await fetch('/api/upload-video', {
+                method: 'POST',
+                body: formData
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.error || 'Upload failed');
+            }
+
+            // Start processing the uploaded video
+            const processResponse = await fetch('/api/process-video', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    video_id: result.video_id
+                 })
+            });
+
+            const processResult = await processResponse.json();
+
+            if (!processResponse.ok) {
+                throw new Error(processResult.error || 'Processing failed to start');
+                }
+
+            const videoSection = document.getElementById('video-results');
+            const statusMessage = document.getElementById('video-status-message');
+            const videoPlayer = document.getElementById('processed-video');
+
+            videoSection.style.display = 'block';
+            statusMessage.textContent = 'Processing video...';
+
+
+
+            while (true) {
+                const statusResponse = await fetch(
+                    `/api/video-status/${encodeURIComponent(processResult.video_id)}`
+                );
+
+                if (!statusResponse.ok) {
+                    throw new Error('Could not check processing status');
+                }
+
+                const job = await statusResponse.json();
+
+                if (job.status === 'complete') {
+                    statusMessage.textContent =
+                        `Processing complete! ${job.frames_processed} frames analyzed.`;
+
+                    videoPlayer.src =
+                        `/api/video-results/${encodeURIComponent(processResult.video_id)}/video`;
+
+                    videoPlayer.load();
+                    await loadVideoPerception(processResult.video_id);
+                    break;
+                }
+
+                if (job.status === 'error') {
+                    throw new Error(job.error);
+                }
+
+                if (job.status !== 'processing') {
+                    throw new Error(`Unexpected status: ${job.status}`);
+                }
+
+                statusMessage.textContent = job.message || 'Processing video...';
+                await new Promise(resolve => setTimeout(resolve, 2000));
+            }
+
+        } catch (error) {
+            alert(`Upload failed: ${error.message}`);
+        } finally {
+            input.value = '';
+        }
+    }
+    
+        // Show one video snapshot in the Visualizations panel and log changes in the activity feed
+        function showVideoSnapshot(videoId, snapshot, previous, snapshots, seenTracks) {
+            const timeLabel = `Video ${snapshot.video_timestamp_s.toFixed(1)}s`;
+            const imageBase = `/api/video-results/${encodeURIComponent(videoId)}/frames/`;
+            const images = snapshot.images || {};
+
+            if (snapshot.summary) {
+                renderPerceptionSummary(snapshot.summary, timeLabel);
+            }
+            if (images.segmentation) {
+                document.getElementById('segmentation-display').innerHTML = `
+                    <h3>🌊 Water Segmentation</h3>
+                    <img src="${imageBase}${images.segmentation}" alt="Segmentation">
+                    <div class="timestamp">${timeLabel}</div>`;
+            }
+            if (images.yolo) {
+                document.getElementById('yolo-display').innerHTML = `
+                    <h3>🎯 YOLO Vessel Detection</h3>
+                    <img src="${imageBase}${images.yolo}" alt="YOLO Detection">
+                    <div class="timestamp">${timeLabel}</div>`;
+            }
+
+            // YOLO Triggered: how many analyzed frames YOLO ran on, up to this point in the video
+            const yoloRuns = snapshots.filter(
+                (s) => s.yolo_triggered && s.video_timestamp_s <= snapshot.video_timestamp_s
+            ).length;
+            document.getElementById('yolo-count').textContent = yoloRuns;
+
+            // Log only real events: navigability changed, or the tracker saw a vessel ID for the
+            // first time. (Detector counts change every half second, which flooded the feed.)
+            const tracked = snapshot.stages?.llm_maritime?.detections || [];
+            const newVessels = tracked.filter((d) => d.track_id != null && !seenTracks.has(d.track_id));
+            newVessels.forEach((d) => seenTracks.add(d.track_id));
+
+            const events = [];
+            if (!previous || snapshot.navigability !== previous.navigability) {
+                events.push(escapeHtml(snapshot.navigability || 'Navigability unknown'));
+            }
+            if (newVessels.length) {
+                const names = newVessels.slice(0, 5).map((d) => `${escapeHtml(d.class_name || 'Vessel')} #${d.track_id}`);
+                const more = newVessels.length > 5 ? ` +${newVessels.length - 5} more` : '';
+                events.push(`New vessel${newVessels.length > 1 ? 's' : ''}: ${names.join(', ')}${more}`);
+            }
+            if (events.length) {
+                addActivity('Video', `<strong>${timeLabel}</strong>: ${events.join(' · ')}`, '#f59e0b');
+            }
+        }
+
+        async function loadVideoPerception(videoId) {
+            const response = await fetch(
+                `/api/video-results/${encodeURIComponent(videoId)}/snapshots`
+            );
+
+            if (!response.ok) {
+                throw new Error('Could not load video perception results');
+            }
+
+            const data = await response.json();
+            const snapshots = data.snapshots;
+
+            if (!snapshots || snapshots.length === 0) {
+                throw new Error('No perception snapshots available');
+            }
+
+            const player = document.getElementById('processed-video');
+            const panel = document.getElementById('video-perception');
+
+            panel.style.display = 'block';
+
+            let lastSnapshot = null;
+            const seenTracks = new Set();   // tracker IDs already announced in the activity feed
+
+            function updatePerception() {
+                const time = player.currentTime;
+
+                const snapshot = snapshots.reduce((closest, current) =>
+                    Math.abs(current.video_timestamp_s - time) <
+                    Math.abs(closest.video_timestamp_s - time)
+                        ? current : closest
+                );
+
+                const stages = snapshot.stages || {};
+
+                document.getElementById('video-frame-time').textContent =
+                    `Video Time: ${snapshot.video_timestamp_s.toFixed(1)}s`;
+
+                document.getElementById('video-navigability').textContent =
+                    `Water Navigability: ${snapshot.navigability || 'Unknown'}`;
+
+                document.getElementById('video-rfdetr').textContent =
+                    `RF-DETR Detections: ${stages.rfdetr?.detection_count ?? 0}`;
+
+                document.getElementById('video-yolo').textContent =
+                    `YOLO Detections: ${stages.yolo?.detection_count ?? 0}`;
+
+                document.getElementById('video-tracks').textContent =
+                    `ByteTrack Vessels: ${stages.llm_maritime?.detection_count ?? 0}`;
+
+                // Update the right-hand panels only when playback reaches a new snapshot
+                if (snapshot !== lastSnapshot) {
+                    showVideoSnapshot(videoId, snapshot, lastSnapshot, snapshots, seenTracks);
+                    lastSnapshot = snapshot;
+                }
+            }
+
+            player.ontimeupdate = updatePerception;
+            player.onseeked = updatePerception;
+
+            updatePerception();
+        }
+
+
         function runMission(prompt) {
             socket.emit('run_mission', { prompt: prompt });
         }
@@ -635,6 +966,21 @@
         
         // Initial vessel status
         updateVesselStatus();
+        // Show the most recently processed video when the page opens
+        async function loadLatestVideo() {
+            const response = await fetch('/api/video-results/latest');
+            if (!response.ok) return;   // nothing processed yet
+            const { video_id: videoId } = await response.json();
+
+            const player = document.getElementById('processed-video');
+            document.getElementById('video-results').style.display = 'block';
+            document.getElementById('video-status-message').textContent = 'Most recent processed video';
+            player.src = `/api/video-results/${encodeURIComponent(videoId)}/video`;
+            player.load();
+            await loadVideoPerception(videoId);
+        }
+
+        loadLatestVideo().catch((error) => console.error('Video perception error:', error));
     </script>
 </body>
 </html>

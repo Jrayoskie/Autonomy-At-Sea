@@ -5,6 +5,7 @@ import io
 from PIL import Image
 from datetime import datetime
 import numpy as np
+from pathlib import Path
 # Internal
 import segmentation_models_pytorch as smp
 
@@ -300,7 +301,9 @@ class Calc:
 
     # TODO: Testing method. Delete when no longer needed.
     def save_image(self, temp_mask: Image):
-        temp_mask.save("api/images/test_mask.png")
+        output_dir = Path(__file__).resolve().parent.parent / "api" / "images"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        temp_mask.save(output_dir / "test_mask.png")
         print("Image saved.")
 
 # This function is commented out due to the sponsor not requiring it, but it is left here for future reference or desire to implement.
