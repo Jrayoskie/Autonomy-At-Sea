@@ -1,0 +1,11 @@
+model_1,detection_1,model_2,detection_2,iou
+llm_maritime,2,rfdetr,3,0.956
+llm_maritime,1,rfdetr,1,0.862
+llm_maritime,4,rfdetr,2,0.780
+llm_maritime,3,rfdetr,7,0.771
+yolo,1,rfdetr,1,0.449
+yolo,1,llm_maritime,1,0.408
+yolo,2,rfdetr,6,0.360
+yolo,2,rfdetr,4,0.358
+yolo,1,rfdetr,2,0.342
+yolo,2,rfdetr,5,0.314
