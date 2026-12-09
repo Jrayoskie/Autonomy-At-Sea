@@ -12,6 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # System libraries OpenCV needs on a slim image (list adapted from PR #5)
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg \
         libgl1 \
         libglib2.0-0 \
         libgomp1 \

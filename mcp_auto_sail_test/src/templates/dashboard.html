@@ -468,6 +468,14 @@
                             playsinline
                             style="width: 100%; border-radius: 8px;">
                         </video>
+
+                        <h3 style="margin-top: 15px;">🌊 Segmented Water Video</h3>
+                        <video
+                            id="segmented-video"
+                            controls
+                            playsinline
+                            style="width: 100%; border-radius: 8px;">
+                        </video>
                 </div>
 
                 <div id="video-perception" style="display: none; margin-top: 15px;">
@@ -781,6 +789,7 @@
             const videoSection = document.getElementById('video-results');
             const statusMessage = document.getElementById('video-status-message');
             const videoPlayer = document.getElementById('processed-video');
+            const segmentedPlayer = document.getElementById('segmented-video');
 
             videoSection.style.display = 'block';
             statusMessage.textContent = 'Processing video...';
@@ -804,8 +813,11 @@
 
                     videoPlayer.src =
                         `/api/video-results/${encodeURIComponent(processResult.video_id)}/video`;
+                    segmentedPlayer.src =
+                        `/api/video-results/${encodeURIComponent(processResult.video_id)}/segmented-video`;
 
                     videoPlayer.load();
+                    segmentedPlayer.load();
                     await loadVideoPerception(processResult.video_id);
                     break;
                 }
@@ -973,10 +985,13 @@
             const { video_id: videoId } = await response.json();
 
             const player = document.getElementById('processed-video');
+            const segmentedPlayer = document.getElementById('segmented-video');
             document.getElementById('video-results').style.display = 'block';
             document.getElementById('video-status-message').textContent = 'Most recent processed video';
             player.src = `/api/video-results/${encodeURIComponent(videoId)}/video`;
+            segmentedPlayer.src = `/api/video-results/${encodeURIComponent(videoId)}/segmented-video`;
             player.load();
+            segmentedPlayer.load();
             await loadVideoPerception(videoId);
         }
 

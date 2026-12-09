@@ -7,6 +7,8 @@ the dashboard can show them while the video plays.
 
 import json
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -125,23 +127,67 @@ def make_browser_playable(source, dest) -> None:
     predict.py writes MPEG-4 Part 2 ('mp4v'), which Chrome, Safari and
     Firefox can't play, so the dashboard's video player stays at 0:00.
     """
-    reader = cv2.VideoCapture(str(source))
-    fps = reader.get(cv2.CAP_PROP_FPS)
-    size = (int(reader.get(cv2.CAP_PROP_FRAME_WIDTH)),
-            int(reader.get(cv2.CAP_PROP_FRAME_HEIGHT)))
-    writer = cv2.VideoWriter(str(dest), cv2.VideoWriter_fourcc(*"avc1"), fps, size)
+    result = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel", "error",
+            "-nostdin",
+            "-y",
+            "-i", str(source),
+            "-map", "0:v:0",
+            "-an",
+            "-c:v", "libx264",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            str(dest),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or "ffmpeg exited without an error message"
+        raise RuntimeError(f"Could not convert video {Path(source).name}: {detail[-2000:]}")
 
-    if not reader.isOpened() or not writer.isOpened():
-        reader.release()
-        writer.release()
-        raise RuntimeError(f"Could not convert video: {Path(source).name}")
 
-    try:
-        while True:
-            ok, frame = reader.read()
-            if not ok:
-                break
-            writer.write(frame)
-    finally:
-        reader.release()
-        writer.release()
+def build_segmentation_video(frames_dir: Path, dest: Path, interval_s: float = 0.5) -> None:
+    """Build an MP4 from the per-frame water segmentation overlays."""
+    frames_dir = Path(frames_dir)
+    dest = Path(dest)
+    frames = sorted(frames_dir.glob("*_segmentation.jpg"))
+    if not frames:
+        raise RuntimeError("No segmentation frames were produced")
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fps = 1.0 / interval_s
+
+    with tempfile.TemporaryDirectory(prefix="segmentation-video-") as temp_name:
+        temp_dir = Path(temp_name)
+        for index, frame in enumerate(frames):
+            shutil.copy2(frame, temp_dir / f"{index:06d}.jpg")
+
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel", "error",
+                "-nostdin",
+                "-y",
+                "-framerate", str(fps),
+                "-i", str(temp_dir / "%06d.jpg"),
+                "-an",
+                "-c:v", "libx264",
+                "-pix_fmt", "yuv420p",
+                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-movflags", "+faststart",
+                str(dest),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    if result.returncode != 0:
+        detail = result.stderr.strip() or "ffmpeg exited without an error message"
+        raise RuntimeError(f"Could not build segmentation video: {detail[-2000:]}")

@@ -44,7 +44,11 @@ OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
 
 # Import MCP server functions
 import mcp_server as server
-from video_pipeline import analyze_video_frames, make_browser_playable
+from video_pipeline import (
+    analyze_video_frames,
+    build_segmentation_video,
+    make_browser_playable,
+)
 
 # Global state
 current_mission = {
@@ -465,6 +469,15 @@ def process_video_job(video_id):
             }
 
         snapshots = analyze_video_frames(video_path, result_dir, on_progress=report_progress)
+        video_jobs[video_id] = {
+            "status": "processing",
+            "message": "Building segmented water video...",
+        }
+        build_segmentation_video(
+            result_dir / "frames",
+            result_dir / "segmented.mp4",
+            interval_s=0.5,
+        )
 
         # Add the same detector summary the Perception Results panel uses
         for snapshot in snapshots:
@@ -538,6 +551,23 @@ def serve_processed_video(video_id):
         video_path,
         mimetype="video/mp4",
         conditional=True
+    )
+
+
+@app.route("/api/video-results/<video_id>/segmented-video")
+def serve_segmented_video(video_id):
+    """Serve the water-segmentation overlay video to the dashboard."""
+    if not re.fullmatch(r"[0-9a-f]{32}\.(mp4|mov|avi)", video_id):
+        return jsonify({"error": "Invalid video ID"}), 400
+
+    video_path = VIDEO_RESULTS_DIR / Path(video_id).stem / "segmented.mp4"
+    if not video_path.is_file():
+        return jsonify({"error": "Segmented video not found"}), 404
+
+    return send_file(
+        video_path,
+        mimetype="video/mp4",
+        conditional=True,
     )
 @app.route("/api/video-results/<video_id>/frames/<filename>")
 def serve_video_frame(video_id, filename):
